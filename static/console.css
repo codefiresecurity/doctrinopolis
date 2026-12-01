@@ -178,6 +178,7 @@ tbody tr:hover td, tbody tr:focus-within td { background: #d8d8f3; }
 .address-grid tr:target td:first-child { box-shadow: inset 3px 0 var(--selection-edge); }
 td:first-child code { white-space: nowrap; }
 .container-table td code { white-space: nowrap; }
+.published-port-table th:nth-child(3), .container-port-table th:nth-child(4) { min-width: 8.5rem; }
 .address-tools, .address-filter, .search, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
 .address-tools, .pager { padding: .16rem .35rem; background: var(--face); font-size: .875rem; }
 .address-tools { gap: .25rem 1rem; }

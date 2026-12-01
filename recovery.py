@@ -4,10 +4,11 @@ import ipaddress
 import sqlite3
 from contextlib import closing
 
+from container_ports import check_publication
 
 # Parent tables precede their dependents. Session tokens and local settings are installation-specific.
 CONTAINER_TABLES = ('docker_stacks', 'container_details')
-INVENTORY_TABLES = ('users', 'networks', 'hosts', *CONTAINER_TABLES, 'tags', 'host_tags', 'addresses',
+INVENTORY_TABLES = ('users', 'networks', 'hosts', *CONTAINER_TABLES, 'container_ports', 'tags', 'host_tags', 'addresses',
                     'virtual_ip_hosts', 'dhcp_pools', 'ports', 'audit')
 BACKUP_TABLES = set(INVENTORY_TABLES) | {'settings', 'login_sessions'}
 COLUMN_TYPES = {'INTEGER': int, 'TEXT': str}
@@ -44,8 +45,9 @@ def stage_inventory(upload, stage, schema):
         source.execute('PRAGMA trusted_schema = OFF')
         tables = {name: kind for scope, name, kind, *_ in source.execute('PRAGMA table_list')
                   if scope == 'main' and not name.startswith('sqlite_')}
-        legacy = tables == dict.fromkeys(BACKUP_TABLES.difference(CONTAINER_TABLES), 'table')
-        if (not legacy and tables != dict.fromkeys(BACKUP_TABLES, 'table')) or source.execute(
+        before_ports = BACKUP_TABLES - {'container_ports'}
+        supported = (BACKUP_TABLES, before_ports, before_ports.difference(CONTAINER_TABLES))
+        if not any(tables == dict.fromkeys(names, 'table') for names in supported) or source.execute(
                 "SELECT 1 FROM sqlite_schema WHERE type = 'trigger' LIMIT 1").fetchone():
             raise ValueError('Choose a compatible Doctrinopolis backup.')
         inventory = tuple(table for table in INVENTORY_TABLES if table in tables)
@@ -60,7 +62,7 @@ def stage_inventory(upload, stage, schema):
             stage.execute('BEGIN')
             stage.execute('PRAGMA defer_foreign_keys = ON')
             copy_inventory(source, stage, tables=inventory, validate_types=True)
-            if legacy:
+            if 'container_details' not in tables:
                 backfill_containers(stage)
             validate_inventory(stage)
 
@@ -111,6 +113,11 @@ def validate_inventory(db):
         WHERE hosts.docker_host_id IS NOT NULL AND container_details.host_id IS NULL
     ''').fetchone():
         raise ValueError('The backup is missing details for a Docker container.')
+    for port_id, container_id, host_id, protocol, port, ip in db.execute('''
+        SELECT container_ports.id, container_id, docker_host_id, protocol, published_port, bind_ip
+        FROM container_ports JOIN hosts ON hosts.id = container_id WHERE published_port IS NOT NULL
+    '''):
+        check_publication(db, container_id, host_id, protocol, port, ip, record_id=port_id)
 
     hosts = {item[0]: item for item in db.execute('SELECT id, vm_host_id, docker_host_id, hypervisor, docker_host FROM hosts')}
     visited = set()

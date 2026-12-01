@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS container_details (
     service_name TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS container_details_stack ON container_details (stack_id);
+CREATE TABLE IF NOT EXISTS container_ports (
+    id INTEGER PRIMARY KEY,
+    container_id INTEGER NOT NULL REFERENCES container_details(host_id) ON DELETE CASCADE,
+    protocol TEXT NOT NULL CHECK (protocol IN ('TCP', 'UDP')),
+    container_port INTEGER NOT NULL CHECK (container_port BETWEEN 1 AND 65535),
+    published_port INTEGER CHECK (published_port BETWEEN 1 AND 65535),
+    bind_ip INTEGER CHECK (bind_ip BETWEEN 1 AND 4294967295),
+    description TEXT NOT NULL DEFAULT '',
+    CHECK (published_port IS NOT NULL OR bind_ip IS NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS container_port_mapping ON container_ports
+    (container_id, protocol, container_port, COALESCE(published_port, 0), COALESCE(bind_ip, 0));
+CREATE INDEX IF NOT EXISTS container_ports_published ON container_ports (published_port, protocol);
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,

@@ -1,5 +1,17 @@
 {% extends 'base.html' %}
 {% from 'forms.html' import container_fields, hidden, remove with context %}
+{% from 'published_ports.html' import publication_table %}
+{% macro container_port_form(port=none) %}
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='container-port') }}">
+    {{ hidden(record=port) }}<input type="hidden" name="host_id" value="{{ host.id }}">
+    <label>Container port<input name="container_port" type="number" min="1" max="65535" required value="{{ port.container_port if port else '' }}"></label>
+    <label>Protocol<select name="protocol">{% for protocol in ('TCP', 'UDP') %}<option {% if port and port.protocol == protocol %}selected{% endif %}>{{ protocol }}</option>{% endfor %}</select></label>
+    <label>Host port<input name="published_port" type="number" min="1" max="65535" value="{{ port.published_port if port and port.published_port else '' }}"></label>
+    <label>Bind IP<input name="bind_ip" maxlength="15" placeholder="All IPv4 interfaces" value="{{ ip_text(port.bind_ip) if port and port.bind_ip else '' }}"></label>
+    <label>Description<input name="description" maxlength="255" value="{{ port.description if port else '' }}"></label>
+    <button>{{ 'Save port' if port else 'Add port' }}</button>
+  </form>
+{% endmacro %}
 {% block content %}
 {% if host %}
 <section class="panel"><h1>{{ host.hostname }}</h1>
@@ -29,12 +41,36 @@
   </tbody></table></div>
 </section>
 {% endif %}
-<section class="panel"><h2>Ports</h2>
+{% if host.is_container %}
+<section class="panel" id="container-ports"><h2>Container ports</h2>
+  {% if container_ports %}<div class="table-wrap" role="region" aria-label="Container ports" tabindex="0"><table class="container-port-table">
+    <thead><tr><th scope="col">Container port</th><th scope="col">Protocol</th><th scope="col">Host port</th><th scope="col">Bind IP</th><th scope="col">Description</th>{% if admin %}<th scope="col">Actions</th>{% endif %}</tr></thead>
+    <tbody>{% for port in container_ports %}<tr>
+      <td><code>{{ port.container_port }}</code></td><td>{{ port.protocol }}</td>
+      <td>{% if port.published_port and host.docker_host_id %}<a href="{{ url_for('ui.hosts', host_id=host.docker_host_id, _anchor='published-ports') }}"><code>{{ port.published_port }}</code></a>
+        {% elif port.published_port %}<code>{{ port.published_port }}</code> <small class="muted">Host unassigned</small>
+        {% else %}<span class="muted">Internal only</span>{% endif %}</td>
+      <td>{{ binding_label(port.bind_ip) if port.published_port else '—' }}</td><td>{{ port.description }}</td>
+      {% if admin %}<td><details><summary>Edit</summary>{{ container_port_form(port) }}{{ remove('container-port', 'Delete port', record=port, host=host) }}</details></td>{% endif %}
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="inset muted">No container ports recorded.</p>{% endif %}
+  {% if admin %}<details class="inset"><summary>Add container port</summary>
+    <p class="inset">Leave Host port blank for an internal-only port. Leave Bind IP blank to publish on all IPv4 interfaces.</p>
+    {{ container_port_form() }}
+  </details>{% endif %}
+</section>
+{% endif %}
+{% if not host.is_container or services %}
+<section class="panel"><h2>{{ 'IP-specific ports' if host.is_container else 'Ports' }}</h2>
   {% if services %}<div class="table-wrap"><table><thead><tr><th>Address</th><th>Port</th><th>Protocol</th><th>Status</th><th>Description</th></tr></thead><tbody>
     {% for port in services %}<tr><td><a href="{{ url_for('ui.address', network_id=port.network_id, ip=ip_text(port.ip), _anchor='ports') }}"><code>{{ ip_text(port.ip) }}</code></a></td>
       <td><code>{{ port.port_start }}{% if port.port_end != port.port_start %}–{{ port.port_end }}{% endif %}</code></td><td>{{ port.protocol }}</td><td>{{ port.status }}</td><td>{{ port.description }}</td></tr>{% endfor %}
   </tbody></table></div>{% else %}<p class="inset muted">No ports recorded. Add ports from an assigned IP.</p>{% endif %}
 </section>
+{% endif %}
+{% if host.docker_host %}<section class="panel" id="published-ports"><h2>Published container ports</h2>
+  {% if publications %}{{ publication_table(publications) }}{% else %}<p class="inset muted">No container ports published on this host.</p>{% endif %}
+</section>{% endif %}
 {% if host.hypervisor %}<section class="panel"><h2>VM guests</h2><ul class="inset guests">
   {% for item in hosts if item.vm_host_id == host.id %}<li><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a></li>{% else %}<li class="muted">No guests assigned.</li>{% endfor %}
 </ul></section>{% endif %}

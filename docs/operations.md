@@ -72,7 +72,7 @@ Take a verified backup before an upgrade. For an upgrade that requires a reliabl
 
 Administrators can use **Backup & Restore** in the toolbar to download a verified SQLite snapshot. Keep copies in private storage outside the app host. Backups contain network inventory and password hashes.
 
-Browser restore accepts backups with the current inventory schema and backups made immediately before the Containers inventory was added, up to 64 MiB. It requires the current administrator password and explicit confirmation. The restore replaces the live inventory, accounts, and audit history in one transaction. Existing sessions are revoked. Sign back in with an account from the backup.
+Browser restore accepts backups with the current inventory schema and compatible older backups, including those from before the Containers inventory or port mappings were added, up to 64 MiB. It requires the current administrator password and explicit confirmation. The restore replaces the live inventory, accounts, and audit history in one transaction. Existing sessions are revoked. Sign back in with an account from the backup.
 
 Before applying a browser restore, the app saves a `doctrinopolis-before-restore-*.sqlite3` copy in `recovery/` next to the configured database. Keep that file until you have verified the restored instance.
 

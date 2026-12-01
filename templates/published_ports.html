@@ -1,0 +1,12 @@
+{% macro publication_table(items) %}
+<div class="table-wrap" role="region" aria-label="Published container ports" tabindex="0">
+  <table class="published-port-table">
+    <thead><tr><th scope="col">Host port</th><th scope="col">Protocol</th><th scope="col">Bind IP</th><th scope="col">Container</th><th scope="col">Container port</th><th scope="col">Description</th></tr></thead>
+    <tbody>{% for item in items %}<tr>
+      <td><code>{{ item.published_port }}</code></td><td>{{ item.protocol }}</td><td>{{ binding_label(item.bind_ip) }}</td>
+      <td><a href="{{ url_for('ui.hosts', host_id=item.container_id, _anchor='container-ports') }}">{{ item.hostname }}</a></td>
+      <td><code>{{ item.container_port }}</code></td><td>{{ item.description }}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endmacro %}

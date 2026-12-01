@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% from 'forms.html' import hidden, remove with context %}
+{% from 'published_ports.html' import publication_table %}
 {% macro port_form(port=none) %}
 <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='port') }}">
   {{ hidden(net, ip, port) }}
@@ -76,5 +77,8 @@
       {% if admin %}<td><details><summary>Edit</summary>{{ port_form(port) }}{{ remove('port', 'Delete port', net, ip, port) }}</details></td>{% endif %}
     </tr>{% endfor %}</tbody></table></div>{% else %}<p class="inset muted">No ports recorded.</p>{% endif %}
   {% if admin %}<details class="inset"><summary>Add port</summary>{{ port_form() }}</details>{% endif %}
+</section>{% endif %}
+{% if publications %}<section class="panel" id="published-ports"><h2>Published container ports on this IP</h2>
+  {{ publication_table(publications) }}
 </section>{% endif %}
 {% endblock %}

@@ -18,6 +18,7 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backup import copy_database
+from container_ports import binding_label, check_publication, published_ports
 from recovery import backfill_containers, replace_inventory, stage_inventory
 
 PAGE_SIZE = 64
@@ -53,7 +54,7 @@ def create_app(config=None):
 
     app.before_request(check_access)
     app.after_request(response_headers)
-    app.jinja_env.globals.update(csrf=csrf, ip_text=ip_text, page_size=PAGE_SIZE)
+    app.jinja_env.globals.update(csrf=csrf, ip_text=ip_text, binding_label=binding_label, page_size=PAGE_SIZE)
     app.register_blueprint(ui)
     return app
 
@@ -363,7 +364,10 @@ def home():
         SELECT COUNT(*) AS total, COUNT(CASE WHEN hypervisor = 1 THEN 1 END) AS hypervisors,
                COUNT(vm_host_id) AS guests FROM hosts
     ''').fetchone()
-    ports = db.execute("SELECT COUNT(*) AS total, COUNT(CASE WHEN status = 'Open' THEN 1 END) AS open FROM ports").fetchone()
+    ports = db.execute('''
+        SELECT COUNT(*) + (SELECT COUNT(*) FROM container_ports) AS total,
+               COUNT(CASE WHEN status = 'Open' THEN 1 END) AS open FROM ports
+    ''').fetchone()
     return render_template('dashboard.html', view='dashboard', utilization=utilization, hosts=hosts, ports=ports,
                            usable=sum(network['usable'] for network in utilization),
                            assigned=sum(network['assigned'] for network in utilization),
@@ -452,6 +456,7 @@ def address(network_id, ip):
         WHERE network_id = ? AND ip = ? ORDER BY role DESC, hostname
     ''', (network_id, number)).fetchall() if entry and entry['virtual_name'] else []
     return render_template('address.html', view='networks', net=net, ip=ip, entry=entry, ports=ports,
+                           publications=published_ports(db, entry['host_id'], ip=number) if entry and entry['host_id'] else [],
                            virtual_links=virtual_links, vip_roles=VIP_ROLES,
                            hosts=host_list(), reserved=address_status(net, number), pool=pool,
                            assigned_page=assigned_page,
@@ -499,6 +504,8 @@ def hosts(host_id=None):
                        'WHERE host_id = ? ORDER BY ip', (host_id,)).fetchall() if host else []
     services = db.execute('SELECT ports.* FROM ports JOIN addresses USING (network_id, ip) '
                           'WHERE host_id = ? ORDER BY ports.ip, port_start, protocol', (host_id,)).fetchall() if host else []
+    container_ports = db.execute('SELECT * FROM container_ports WHERE container_id = ? ORDER BY container_port, protocol, published_port',
+                                 (host_id,)).fetchall() if host and host['is_container'] else []
     virtual_links = db.execute('''
         SELECT virtual_ip_hosts.*, addresses.virtual_name FROM virtual_ip_hosts
         JOIN addresses USING (network_id, ip) WHERE virtual_ip_hosts.host_id = ? ORDER BY ip, role DESC
@@ -514,6 +521,8 @@ def hosts(host_id=None):
     host_tags = tags[host_id] if host else []
     available_tags = db.execute('SELECT name, name_key FROM tags ORDER BY name_key').fetchall()
     return render_template('hosts.html', view='hosts', host=host, hosts=inventory, links=links, services=services,
+                           container_ports=container_ports,
+                           publications=published_ports(db, host_id) if host and host['docker_host'] else [],
                            host_tags=host_tags, folders=sorted(folders.items(), key=lambda group: group[0].casefold()),
                            untagged=untagged, available_tags=available_tags, virtual_links=virtual_links,
                            vip_roles=VIP_ROLES, stacks=stack_list(db))
@@ -1012,6 +1021,10 @@ def change_host(db, remove):
             parent = db.execute('SELECT * FROM hosts WHERE id = ?', (parent['vm_host_id'] or parent['docker_host_id'],)).fetchone()
     if db.execute('SELECT 1 FROM hosts WHERE hostname = ? AND id != ?', (hostname, host_id or 0)).fetchone():
         raise ValueError('That hostname is already in use.')
+    if details and old['docker_host_id'] != docker_host_id:
+        for port in db.execute('SELECT * FROM container_ports WHERE container_id = ?', (host_id,)):
+            check_publication(db, host_id, docker_host_id, port['protocol'], port['published_port'], port['bind_ip'],
+                              record_id=port['id'])
     values = (hostname, field('description'), hypervisor, vm_host_id, docker_host, docker_host_id)
     if old:
         db.execute('UPDATE hosts SET hostname = ?, description = ?, hypervisor = ?, vm_host_id = ?, '
@@ -1078,12 +1091,21 @@ def selected_ip():
     return net['id'], ip
 
 
+def check_docker_bindings(db, ip, old):
+    if (old and old['host_id'] is not None and not ipaddress.IPv4Address(ip).is_loopback and db.execute('''
+            SELECT 1 FROM container_ports JOIN hosts ON hosts.id = container_id
+            WHERE hosts.docker_host_id = ? AND bind_ip = ?
+        ''', (old['host_id'], ip)).fetchone()):
+        raise ValueError('Change any container ports bound to this IP before reassigning or removing it.')
+
+
 def change_address(db, remove):
     network_id, ip = selected_ip()
     old = db.execute('SELECT * FROM addresses WHERE network_id = ? AND ip = ?', (network_id, ip)).fetchone()
     if remove:
         if not old:
             abort(404)
+        check_docker_bindings(db, ip, old)
         db.execute('DELETE FROM addresses WHERE network_id = ? AND ip = ?', (network_id, ip))
         audit('Removed virtual IP and its records' if old['virtual_name'] else 'Unassigned address and removed its port records',
               ip_text(ip))
@@ -1118,6 +1140,8 @@ def change_address(db, remove):
         if old and old['virtual_name'] and host_id and db.execute(
                 'SELECT 1 FROM virtual_ip_hosts WHERE network_id = ? AND ip = ?', (network_id, ip)).fetchone():
             raise ValueError('Remove the linked hosts before converting this virtual IP to a host address.')
+        if old and old['host_id'] != host_id:
+            check_docker_bindings(db, ip, old)
         db.execute(
             'INSERT INTO addresses (network_id, ip, host_id, virtual_name, interface, description, gateway, default_gateway) '
             'VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(network_id, ip) DO UPDATE SET host_id = excluded.host_id, '
@@ -1192,6 +1216,55 @@ def change_port(db, remove):
                    assigned_page=request.form.get('assigned_page', type=int), _anchor='ports')
 
 
+def port_number_field(name, *, required=False):
+    value = field(name, 5, required=required)
+    if not value:
+        return None
+    if not re.fullmatch(r'[0-9]+', value) or not 1 <= int(value) <= 65535:
+        raise ValueError(f'Enter a {name.replace("_", " ")} from 1 to 65535.')
+    return int(value)
+
+
+def change_container_port(db, remove):
+    container_id = id_field('host_id')
+    container = row('SELECT hostname, docker_host_id FROM hosts JOIN container_details ON host_id = hosts.id '
+                    'WHERE hosts.id = ?', (container_id,))
+    port_id = id_field('record_id')
+    old = row('SELECT * FROM container_ports WHERE container_id = ? AND id = ?', (container_id, port_id)) if port_id else None
+    if remove:
+        if old is None:
+            abort(404)
+        db.execute('DELETE FROM container_ports WHERE id = ?', (port_id,))
+        protocol, internal, published = old['protocol'], old['container_port'], old['published_port']
+    else:
+        protocol = field('protocol')
+        if protocol not in ('TCP', 'UDP'):
+            raise ValueError('Select TCP or UDP.')
+        internal = port_number_field('container_port', required=True)
+        published = port_number_field('published_port')
+        bind = field('bind_ip', 15)
+        if bind and published is None:
+            raise ValueError('A bind IP requires a published port.')
+        bind_ip = (ip_number(bind) or None) if bind else None
+        if db.execute('''
+            SELECT 1 FROM container_ports WHERE container_id = ? AND protocol = ? AND container_port = ?
+                AND published_port IS ? AND bind_ip IS ? AND id != ?
+        ''', (container_id, protocol, internal, published, bind_ip, port_id or 0)).fetchone():
+            raise ValueError('This container port entry already exists.')
+        check_publication(db, container_id, container['docker_host_id'], protocol, published, bind_ip, record_id=port_id)
+        values = (protocol, internal, published, bind_ip, field('description'))
+        if old:
+            db.execute('UPDATE container_ports SET protocol = ?, container_port = ?, published_port = ?, '
+                       'bind_ip = ?, description = ? WHERE id = ?', (*values, port_id))
+        else:
+            db.execute('INSERT INTO container_ports (protocol, container_port, published_port, bind_ip, description, '
+                       'container_id) VALUES (?, ?, ?, ?, ?, ?)', (*values, container_id))
+    action = 'Deleted' if remove else ('Updated' if old else 'Recorded')
+    mapping = f' (host port {published})' if published is not None else ''
+    audit(f'{action} container port', f'{container["hostname"]} · {protocol} {internal}{mapping}')
+    return url_for('ui.hosts', host_id=container_id, _anchor='container-ports')
+
+
 def change_user(db, _remove):
     operation = request.form.get('operation', 'create')
     if operation == 'create':
@@ -1223,7 +1296,8 @@ def change_user(db, _remove):
 @ui.post('/change/<kind>')
 def change(kind):
     handlers = {'network': change_network, 'pool': change_pool, 'host': change_host, 'stack': change_stack,
-                'address': change_address, 'virtual-link': change_virtual_link, 'port': change_port, 'user': change_user}
+                'address': change_address, 'virtual-link': change_virtual_link, 'port': change_port,
+                'container-port': change_container_port, 'user': change_user}
     if kind not in handlers:
         abort(404)
     try:
