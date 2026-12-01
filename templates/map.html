@@ -1,19 +1,45 @@
 {% extends 'base.html' %}
 {% block title %}Network map · Doctrinopolis{% endblock %}
 
-{% macro host_node(item, gateway=false, relationship_only=false) %}
+{% macro host_node(item, gateway=false, relationship_only=false, inside_stack=false) %}
 <a id="map-host-{{ item.id }}" class="map-node {{ 'gateway-node' if gateway else ('container-node' if item.is_container else ('vm-node' if item.vm_host_id else '')) }}"
    href="{{ map_url(host=item.id, subnet=none) }}" {% if chosen_host and chosen_host.id == item.id %}aria-current="true"{% endif %}>
   <span class="tool-icon {{ 'map-icon' if gateway else ('docker-icon' if item.is_container or item.docker_host else ('hypervisor' if item.hypervisor else 'machine')) }}" aria-hidden="true"></span>
   <span><span class="map-node-label">{{ item.hostname }}</span>
     {% if gateway %}<small>Gateway</small>{% endif %}
     {% if item.vm_host_id %}<small>VM</small>{% endif %}
-    {% if item.is_container %}<small>Container{% if item.stack_name %} · {{ item.stack_name }}{% endif %}</small>{% endif %}
+    {% if item.is_container %}<small>Container{% if item.stack_name and not inside_stack %} · {{ item.stack_name }}{% endif %}</small>{% endif %}
     {% if item.hypervisor %}<small>Hypervisor</small>{% endif %}
     {% if item.docker_host %}<small>Runs Docker</small>{% endif %}
     {% if relationship_only %}<small>VIP link only</small>{% endif %}
   </span>
 </a>
+{% endmacro %}
+
+{% macro hierarchy_nodes(items, inside_stack=false) %}
+  {% for item in items %}
+  <li>
+    {{ host_node(item, inside_stack=inside_stack) }}
+    {% if (active_tag or net) and item.id not in matching %}<span class="map-context">Hosting context</span>{% endif %}
+    {% if item.id in children %}
+      {% set workloads = children[item.id] %}
+      <details class="map-branch" {% if not chosen_host or item.id in selected_path %}open{% endif %}>
+        <summary>Hosted workloads ({{ workloads|length }})</summary>
+        <ul class="map-branches">
+          {% for stack in workloads|selectattr('stack_id')|groupby('stack_id')|sort(attribute='list.0.stack_name') %}
+          <li>
+            <details class="map-stack" {% if not chosen_host or item.id == chosen_host.id or stack.list|map(attribute='id')|select('in', selected_path)|first %}open{% endif %}>
+              <summary><span class="tool-icon folder" aria-hidden="true"></span> {{ stack.list[0].stack_name }} <span class="map-context">({{ stack.list|length }})</span></summary>
+              <ul class="map-branches">{{ hierarchy_nodes(stack.list, inside_stack=true) }}</ul>
+            </details>
+          </li>
+          {% endfor %}
+          {{ hierarchy_nodes(workloads|rejectattr('stack_id')) }}
+        </ul>
+      </details>
+    {% endif %}
+  </li>
+  {% endfor %}
 {% endmacro %}
 
 {% block content %}
@@ -81,20 +107,7 @@
       {% else %}
         <div class="map-viewport map-hierarchy" role="region" aria-label="Hosting hierarchy diagram" tabindex="0">
           {% if children.get(none) %}
-          <ul class="map-roots">
-            {% for item in children[none] recursive %}
-            <li>
-              {{ host_node(item) }}
-              {% if (active_tag or net) and item.id not in matching %}<span class="map-context">Hosting context</span>{% endif %}
-              {% if item.id in children %}
-                <details class="map-branch" {% if not chosen_host or item.id in selected_path %}open{% endif %}>
-                  <summary>Hosted workloads ({{ children[item.id]|length }})</summary>
-                  <ul class="map-branches">{{ loop(children[item.id]) }}</ul>
-                </details>
-              {% endif %}
-            </li>
-            {% endfor %}
-          </ul>
+          <ul class="map-roots">{{ hierarchy_nodes(children[none]) }}</ul>
           {% else %}<p class="map-empty">No hosts match this scope.</p>{% endif %}
         </div>
         <div class="map-legend"><span class="map-sample hosted" aria-hidden="true"></span> Runs on</div>

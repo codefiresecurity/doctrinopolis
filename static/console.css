@@ -303,6 +303,8 @@ summary { cursor: pointer; color: var(--link); font-size: .875rem; }
 .virtual-node { background: #eee6f5; border-color: #b4a1c2; }
 .map-context { color: #515151; font-size: .8125rem; }
 .map-branch > summary { width: max-content; max-width: 100%; margin: .12rem 0 .05rem .45rem; padding: .08rem .24rem; background: #f6f6f6; }
+.map-stack > summary { width: max-content; max-width: 100%; min-height: 25px; padding: .18rem .32rem; background: #f5efd7; border: 1px solid #a89c6e; }
+.map-stack > summary .tool-icon { vertical-align: text-bottom; }
 .map-roots, .map-branches { padding: 0; margin: 0; list-style: none; }
 .map-roots > li + li { margin-top: .35rem; }
 .map-branches { margin-left: .45rem; }
