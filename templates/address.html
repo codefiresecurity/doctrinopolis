@@ -17,7 +17,7 @@
     <input type="hidden" name="assignment_type" value="virtual">
     <label>Virtual IP name<input name="virtual_name" required maxlength="80" placeholder="Firewall failover" value="{{ entry.virtual_name or '' if entry else '' }}"></label>
     {% else %}
-    <label>Existing host<select name="host_id"><option value="">Select host</option>{% for host in hosts %}<option value="{{ host.id }}" {% if entry and entry.host_id == host.id %}selected{% endif %}>{{ host.hostname }}</option>{% endfor %}</select></label>
+    <label>Existing host or container<select name="host_id"><option value="">Select host</option>{% for host in hosts %}<option value="{{ host.id }}" {% if entry and entry.host_id == host.id %}selected{% endif %}>{{ host.hostname }}{{ ' (container)' if host.is_container else '' }}</option>{% endfor %}</select></label>
     {% if not entry or entry.virtual_name %}<label>Or create hostname<input name="new_hostname" maxlength="253"></label>{% endif %}
     {% endif %}
     <label>Interface name<input name="interface" maxlength="64" placeholder="eth0" value="{{ entry.interface if entry else '' }}"></label>

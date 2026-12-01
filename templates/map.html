@@ -2,13 +2,13 @@
 {% block title %}Network map · Doctrinopolis{% endblock %}
 
 {% macro host_node(item, gateway=false, relationship_only=false) %}
-<a id="map-host-{{ item.id }}" class="map-node {{ 'gateway-node' if gateway else ('container-node' if item.docker_host_id else ('vm-node' if item.vm_host_id else '')) }}"
+<a id="map-host-{{ item.id }}" class="map-node {{ 'gateway-node' if gateway else ('container-node' if item.is_container else ('vm-node' if item.vm_host_id else '')) }}"
    href="{{ map_url(host=item.id, subnet=none) }}" {% if chosen_host and chosen_host.id == item.id %}aria-current="true"{% endif %}>
-  <span class="tool-icon {{ 'map-icon' if gateway else ('hypervisor' if item.hypervisor else ('docker-icon' if item.docker_host or item.docker_host_id else 'machine')) }}" aria-hidden="true"></span>
+  <span class="tool-icon {{ 'map-icon' if gateway else ('docker-icon' if item.is_container or item.docker_host else ('hypervisor' if item.hypervisor else 'machine')) }}" aria-hidden="true"></span>
   <span><span class="map-node-label">{{ item.hostname }}</span>
     {% if gateway %}<small>Gateway</small>{% endif %}
     {% if item.vm_host_id %}<small>VM</small>{% endif %}
-    {% if item.docker_host_id %}<small>Container</small>{% endif %}
+    {% if item.is_container %}<small>Container{% if item.stack_name %} · {{ item.stack_name }}{% endif %}</small>{% endif %}
     {% if item.hypervisor %}<small>Hypervisor</small>{% endif %}
     {% if item.docker_host %}<small>Runs Docker</small>{% endif %}
     {% if relationship_only %}<small>VIP link only</small>{% endif %}
@@ -109,6 +109,12 @@
         {% if chosen_host.description %}<p>{{ chosen_host.description }}</p>{% endif %}
         {% set parent = inventory.get(chosen_host.vm_host_id or chosen_host.docker_host_id) %}
         <dl class="map-facts">
+          {% if chosen_host.is_container %}
+            <div><dt>Type</dt><dd>Docker container</dd></div>
+            {% if chosen_host.image %}<div><dt>Image</dt><dd><code>{{ chosen_host.image }}</code></dd></div>{% endif %}
+            {% if chosen_host.service_name %}<div><dt>Compose service</dt><dd>{{ chosen_host.service_name }}</dd></div>{% endif %}
+            {% if chosen_host.stack_id %}<div><dt>Stack</dt><dd><a href="{{ url_for('ui.containers', stack_id=chosen_host.stack_id) }}">{{ chosen_host.stack_name }}</a></dd></div>{% endif %}
+          {% endif %}
           {% if chosen_host.hypervisor %}<div><dt>Hypervisor</dt><dd>Yes</dd></div>{% endif %}
           {% if chosen_host.docker_host %}<div><dt>Runs Docker</dt><dd>Yes</dd></div>{% endif %}
           {% if parent %}<div><dt>{{ 'Docker host' if chosen_host.docker_host_id else 'VM host' }}</dt><dd><a href="{{ map_url(view='hosting', host=parent.id, focus=none) }}">{{ parent.hostname }}</a></dd></div>{% endif %}

@@ -3,8 +3,8 @@
 {% block content %}
 <section class="panel"><h1>Inventory search</h1>
   {% if results %}<p class="inset">Results for <strong>{{ query }}</strong></p>
-  {% else %}<p class="inset muted">Search for an IPv4 address, network name, CIDR, hostname, tag, virtual IP name, or VLAN ID.</p>{% endif %}
-  {% if results and not (results.ip or results.networks or results.hosts or results.virtual_ips) %}<p class="inset muted">No matching inventory records.</p>{% endif %}
+  {% else %}<p class="inset muted">Search by IP, network, host, tag, VLAN, container image, Compose service, or stack name.</p>{% endif %}
+  {% if results and not (results.ip or results.networks or results.hosts or results.virtual_ips or results.stacks) %}<p class="inset muted">No matching inventory records.</p>{% endif %}
 </section>
 {% if results %}
   {% if results.ip %}<section class="panel"><h2>IP address</h2><p class="inset">
@@ -14,10 +14,14 @@
     <thead><tr><th scope="col">Network</th><th scope="col">CIDR</th><th scope="col">VLAN ID</th></tr></thead><tbody>
     {% for item in results.networks[:50] %}<tr><td><a href="{{ url_for('ui.network', network_id=item.id) }}">{{ item.name }}</a></td><td><code>{{ item.cidr }}</code></td><td>{{ item.vlan_id if item.vlan_id is not none else '—' }}</td></tr>{% endfor %}
     </tbody></table></div>{% if results.networks|length > 50 %}<p class="inset muted">Showing the first 50 networks. Refine your search to narrow the results.</p>{% endif %}</section>{% endif %}
-  {% if results.hosts %}<section class="panel"><h2>Hosts</h2><div class="table-wrap"><table>
+  {% if results.hosts %}<section class="panel"><h2>Hosts and containers</h2><div class="table-wrap"><table>
     <thead><tr><th scope="col">Hostname</th><th scope="col">Description</th></tr></thead><tbody>
-    {% for item in results.hosts[:50] %}<tr><td><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a></td><td>{{ item.description }}</td></tr>{% endfor %}
+    {% for item in results.hosts[:50] %}<tr><td><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a>{% if item.image is not none %} · Container{% endif %}</td><td>{{ item.description }}{% if item.image %} <code>{{ item.image }}</code>{% endif %}{% if item.service_name %} · {{ item.service_name }}{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>{% if results.hosts|length > 50 %}<p class="inset muted">Showing the first 50 hosts. Refine your search to narrow the results.</p>{% endif %}</section>{% endif %}
+  {% if results.stacks %}<section class="panel"><h2>Docker stacks</h2><div class="table-wrap"><table>
+    <thead><tr><th scope="col">Stack</th><th scope="col">Docker host</th></tr></thead><tbody>
+    {% for item in results.stacks[:50] %}<tr><td><a href="{{ url_for('ui.containers', stack_id=item.id) }}">{{ item.name }}</a></td><td>{{ item.hostname }}</td></tr>{% endfor %}
+    </tbody></table></div>{% if results.stacks|length > 50 %}<p class="inset muted">Showing the first 50 stacks. Refine your search to narrow the results.</p>{% endif %}</section>{% endif %}
   {% if results.virtual_ips %}<section class="panel"><h2>Virtual IPs</h2><div class="table-wrap"><table>
     <thead><tr><th scope="col">Virtual IP</th><th scope="col">Address</th><th scope="col">Network</th></tr></thead><tbody>
     {% for item in results.virtual_ips[:50] %}<tr><td>{{ item.virtual_name }}</td><td><a href="{{ url_for('ui.address', network_id=item.network_id, ip=ip_text(item.ip)) }}"><code>{{ ip_text(item.ip) }}</code></a></td><td>{{ item.name }}</td></tr>{% endfor %}

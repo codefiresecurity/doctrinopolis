@@ -18,7 +18,7 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from backup import copy_database
-from recovery import replace_inventory, stage_inventory
+from recovery import backfill_containers, replace_inventory, stage_inventory
 
 PAGE_SIZE = 64
 SESSION_SECONDS = 12 * 60 * 60
@@ -65,6 +65,7 @@ def migrate_inventory(db):
         with db:
             db.execute('BEGIN IMMEDIATE')
             migrate_host_columns(db)
+            backfill_containers(db)
             if 'enabled' not in {column['name'] for column in db.execute('PRAGMA table_info(users)')}:
                 db.execute('ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1))')
             if 'vlan_id' not in {column['name'] for column in db.execute('PRAGMA table_info(networks)')}:
@@ -458,7 +459,22 @@ def address(network_id, ip):
 
 
 def host_list():
-    return get_db().execute('SELECT * FROM hosts ORDER BY hostname').fetchall()
+    return get_db().execute('''
+        SELECT hosts.*, container_details.host_id IS NOT NULL AS is_container,
+               container_details.image, container_details.service_name, container_details.stack_id,
+               docker_stacks.name AS stack_name
+        FROM hosts LEFT JOIN container_details ON container_details.host_id = hosts.id
+        LEFT JOIN docker_stacks ON docker_stacks.id = container_details.stack_id ORDER BY hostname
+    ''').fetchall()
+
+
+def stack_list(db):
+    return db.execute('''
+        SELECT docker_stacks.*, hosts.hostname AS docker_hostname,
+               (SELECT COUNT(*) FROM container_details WHERE stack_id = docker_stacks.id) AS container_count
+        FROM docker_stacks JOIN hosts ON hosts.id = docker_stacks.docker_host_id
+        ORDER BY docker_stacks.name, hosts.hostname
+    ''').fetchall()
 
 
 def tags_by_host(db):
@@ -475,7 +491,10 @@ def tags_by_host(db):
 @ui.get('/hosts/<int:host_id>')
 def hosts(host_id=None):
     db = get_db()
-    host = row('SELECT * FROM hosts WHERE id = ?', (host_id,)) if host_id is not None else None
+    inventory = host_list()
+    host = next((item for item in inventory if item['id'] == host_id), None)
+    if host_id is not None and host is None:
+        abort(404)
     links = db.execute('SELECT addresses.*, networks.name FROM addresses JOIN networks ON networks.id = addresses.network_id '
                        'WHERE host_id = ? ORDER BY ip', (host_id,)).fetchall() if host else []
     services = db.execute('SELECT ports.* FROM ports JOIN addresses USING (network_id, ip) '
@@ -484,7 +503,6 @@ def hosts(host_id=None):
         SELECT virtual_ip_hosts.*, addresses.virtual_name FROM virtual_ip_hosts
         JOIN addresses USING (network_id, ip) WHERE virtual_ip_hosts.host_id = ? ORDER BY ip, role DESC
     ''', (host_id,)).fetchall() if host else []
-    inventory = host_list()
     tags = tags_by_host(db)
     folders = defaultdict(list)
     untagged = []
@@ -497,7 +515,22 @@ def hosts(host_id=None):
     available_tags = db.execute('SELECT name, name_key FROM tags ORDER BY name_key').fetchall()
     return render_template('hosts.html', view='hosts', host=host, hosts=inventory, links=links, services=services,
                            host_tags=host_tags, folders=sorted(folders.items(), key=lambda group: group[0].casefold()),
-                           untagged=untagged, available_tags=available_tags, virtual_links=virtual_links, vip_roles=VIP_ROLES)
+                           untagged=untagged, available_tags=available_tags, virtual_links=virtual_links,
+                           vip_roles=VIP_ROLES, stacks=stack_list(db))
+
+
+@ui.get('/containers')
+@ui.get('/containers/stacks/<int:stack_id>')
+def containers(stack_id=None):
+    db = get_db()
+    inventory = host_list()
+    stacks = stack_list(db)
+    stack = next((item for item in stacks if item['id'] == stack_id), None)
+    if stack_id is not None and stack is None:
+        abort(404)
+    members = [item for item in inventory if item['is_container'] and (not stack or item['stack_id'] == stack_id)]
+    return render_template('containers.html', view='containers', stacks=stacks, active_stack=stack,
+                           members=members, docker_hosts={item['id']: item for item in inventory if item['docker_host']})
 
 
 def topology_bands(networks, hosts, virtual_ips, connections, vip_links, gateways):
@@ -750,12 +783,19 @@ def search():
         vlan_match = re.fullmatch(r'(?:vlan[\s:#-]*)?([0-9]{1,4})', text)
         vlan = int(vlan_match[1]) if vlan_match else None
         hosts = db.execute('''
-            SELECT id, hostname, description FROM hosts
-            WHERE instr(casefold(hostname), ?) > 0 OR EXISTS (
+            SELECT hosts.id, hostname, description, image, service_name FROM hosts
+            LEFT JOIN container_details ON container_details.host_id = hosts.id
+            WHERE instr(casefold(hostname), ?) > 0 OR instr(casefold(image), ?) > 0
+            OR instr(casefold(service_name), ?) > 0 OR EXISTS (
                 SELECT 1 FROM host_tags JOIN tags ON tags.id = host_tags.tag_id
                 WHERE host_tags.host_id = hosts.id AND instr(tags.name_key, ?) > 0
             ) ORDER BY hostname LIMIT 51
-        ''', (text, text)).fetchall()
+        ''', (text, text, text, text)).fetchall()
+        stacks = db.execute('''
+            SELECT docker_stacks.id, name, hosts.hostname FROM docker_stacks
+            JOIN hosts ON hosts.id = docker_stacks.docker_host_id
+            WHERE instr(casefold(name), ?) > 0 ORDER BY name, hostname LIMIT 51
+        ''', (text,)).fetchall()
         networks = db.execute('''
             SELECT id, name, cidr, vlan_id FROM networks
             WHERE instr(casefold(name), ?) > 0 OR instr(cidr, ?) > 0 OR vlan_id = ?
@@ -776,7 +816,7 @@ def search():
                 FROM networks LEFT JOIN addresses ON addresses.network_id = networks.id AND addresses.ip = ?
                 LEFT JOIN hosts ON hosts.id = addresses.host_id WHERE ? BETWEEN first_ip AND last_ip
             ''', (number, number)).fetchone()
-        results = dict(ip=ip_result, hosts=hosts, networks=networks, virtual_ips=virtual_ips)
+        results = dict(ip=ip_result, hosts=hosts, stacks=stacks, networks=networks, virtual_ips=virtual_ips)
     return render_template('search.html', view='search', query=query, results=results)
 
 
@@ -922,28 +962,43 @@ def update_host_tags(db, host_id):
 def change_host(db, remove):
     host_id = id_field('host_id')
     old = row('SELECT * FROM hosts WHERE id = ?', (host_id,)) if host_id else None
+    details = db.execute('SELECT * FROM container_details WHERE host_id = ?', (host_id,)).fetchone() if old else None
+    owns_stacks = old and db.execute('SELECT 1 FROM docker_stacks WHERE docker_host_id = ?', (host_id,)).fetchone()
     if remove:
         if not old:
             abort(404)
+        if owns_stacks:
+            raise ValueError('Move or delete this Docker host’s stacks before deleting it.')
         if (db.execute('SELECT 1 FROM addresses WHERE host_id = ?', (host_id,)).fetchone()
                 or db.execute('SELECT 1 FROM hosts WHERE vm_host_id = ? OR docker_host_id = ?',
                               (host_id, host_id)).fetchone()):
             raise ValueError('Unassign this host’s addresses, VM guests and containers before deleting it.')
         db.execute('DELETE FROM hosts WHERE id = ?', (host_id,))
-        audit('Deleted host', old['hostname'])
-        return url_for('ui.hosts')
+        audit('Deleted container' if details else 'Deleted host', old['hostname'])
+        return url_for('ui.containers' if details else 'ui.hosts')
 
     hostname = hostname_field('hostname')
     hypervisor = 'hypervisor' in request.form
     docker_host = 'docker_host' in request.form
     vm_host_id = id_field('vm_host_id')
     docker_host_id = id_field('docker_host_id')
+    stack_id = id_field('stack_id') if 'stack_id' in request.form else (details['stack_id'] if details else None)
+    if stack_id:
+        stack = row('SELECT * FROM docker_stacks WHERE id = ?', (stack_id,))
+        if docker_host_id and docker_host_id != stack['docker_host_id']:
+            raise ValueError('Select a stack on the same Docker host as the container.')
+        docker_host_id = stack['docker_host_id']
+    is_container = bool(details or 'is_container' in request.form or docker_host_id)
     if vm_host_id and docker_host_id:
         raise ValueError('Select either a VM host or a Docker host for this machine.')
+    if is_container and vm_host_id:
+        raise ValueError('A container can select a Docker host or stack. Set the VM host on the machine that runs Docker.')
     if old and not hypervisor and db.execute('SELECT 1 FROM hosts WHERE vm_host_id = ?', (host_id,)).fetchone():
         raise ValueError('Reassign this hypervisor’s guests before turning off its hypervisor flag.')
     if old and not docker_host and db.execute('SELECT 1 FROM hosts WHERE docker_host_id = ?', (host_id,)).fetchone():
         raise ValueError('Reassign the containers before turning off the Docker host flag.')
+    if owns_stacks and not docker_host:
+        raise ValueError('Move or delete the stacks before turning off the Docker host flag.')
     parent_id = vm_host_id or docker_host_id
     if parent_id:
         parent = row('SELECT * FROM hosts WHERE id = ?', (parent_id,))
@@ -966,9 +1021,53 @@ def change_host(db, remove):
         host_id = db.execute('INSERT INTO hosts (hostname, description, hypervisor, vm_host_id, docker_host, docker_host_id) '
                              'VALUES (?, ?, ?, ?, ?, ?)',
                              values).lastrowid
+    if is_container:
+        image = field('image') if 'image' in request.form else (details['image'] if details else '')
+        service = field('service_name', 80) if 'service_name' in request.form else (details['service_name'] if details else '')
+        db.execute('''
+            INSERT INTO container_details (host_id, stack_id, image, service_name) VALUES (?, ?, ?, ?)
+            ON CONFLICT(host_id) DO UPDATE SET stack_id = excluded.stack_id, image = excluded.image,
+                service_name = excluded.service_name
+        ''', (host_id, stack_id, image, service))
     update_host_tags(db, host_id)
-    audit('Updated host' if old else 'Created host', hostname)
+    audit(f'{"Updated" if old else "Created"} {"container" if is_container else "host"}', hostname)
     return url_for('ui.hosts', host_id=host_id)
+
+
+def change_stack(db, remove):
+    stack_id = id_field('stack_id')
+    old = row('SELECT * FROM docker_stacks WHERE id = ?', (stack_id,)) if stack_id else None
+    has_members = old and db.execute('SELECT 1 FROM container_details WHERE stack_id = ?', (stack_id,)).fetchone()
+    if remove:
+        if not old:
+            abort(404)
+        if has_members:
+            raise ValueError('Move the containers out of this stack before deleting it.')
+        db.execute('DELETE FROM docker_stacks WHERE id = ?', (stack_id,))
+        audit('Deleted Docker stack', old['name'])
+        return url_for('ui.containers')
+
+    name = field('name', 80, required=True)
+    description = field('description')
+    docker_host_id = id_field('docker_host_id')
+    if not docker_host_id:
+        raise ValueError('Select a Docker host for this stack.')
+    host = row('SELECT hostname, docker_host FROM hosts WHERE id = ?', (docker_host_id,))
+    if not host['docker_host']:
+        raise ValueError('Select a host marked as running Docker.')
+    if has_members and old['docker_host_id'] != docker_host_id:
+        raise ValueError('Move the containers out of this stack before changing its Docker host.')
+    if db.execute('SELECT 1 FROM docker_stacks WHERE id != ? AND docker_host_id = ? AND name = ?',
+                  (stack_id or 0, docker_host_id, name)).fetchone():
+        raise ValueError('That stack name is already used on this Docker host.')
+    if old:
+        db.execute('UPDATE docker_stacks SET docker_host_id = ?, name = ?, description = ? WHERE id = ?',
+                   (docker_host_id, name, description, stack_id))
+    else:
+        stack_id = db.execute('INSERT INTO docker_stacks (docker_host_id, name, description) VALUES (?, ?, ?)',
+                              (docker_host_id, name, description)).lastrowid
+    audit('Updated Docker stack' if old else 'Created Docker stack', f'{name} ({host["hostname"]})')
+    return url_for('ui.containers', stack_id=stack_id)
 
 
 def selected_ip():
@@ -1123,7 +1222,7 @@ def change_user(db, _remove):
 
 @ui.post('/change/<kind>')
 def change(kind):
-    handlers = {'network': change_network, 'pool': change_pool, 'host': change_host,
+    handlers = {'network': change_network, 'pool': change_pool, 'host': change_host, 'stack': change_stack,
                 'address': change_address, 'virtual-link': change_virtual_link, 'port': change_port, 'user': change_user}
     if kind not in handlers:
         abort(404)

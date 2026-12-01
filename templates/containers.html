@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% from 'forms.html' import container_fields, hidden, remove with context %}
+{% block title %}Containers · Doctrinopolis{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>{{ active_stack.name if active_stack else 'Docker containers and stacks' }}</h1>
+  {% if active_stack %}
+    <dl class="facts"><div><dt>Docker host</dt><dd><a href="{{ url_for('ui.hosts', host_id=active_stack.docker_host_id) }}">{{ active_stack.docker_hostname }}</a></dd></div>
+    <div><dt>Containers</dt><dd>{{ active_stack.container_count }}</dd></div></dl>
+    {% if active_stack.description %}<p class="inset">{{ active_stack.description }}</p>{% endif %}
+  {% endif %}
+</section>
+{% if not active_stack %}
+<section class="panel"><h2>Docker stacks</h2>
+  {% if stacks %}<div class="table-wrap"><table><thead><tr><th scope="col">Stack</th><th scope="col">Docker host</th><th scope="col">Containers</th><th scope="col">Description</th></tr></thead><tbody>
+  {% for stack in stacks %}<tr><td><a href="{{ url_for('ui.containers', stack_id=stack.id) }}">{{ stack.name }}</a></td><td><a href="{{ url_for('ui.hosts', host_id=stack.docker_host_id) }}">{{ stack.docker_hostname }}</a></td><td>{{ stack.container_count }}</td><td>{{ stack.description }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="inset muted">No stacks recorded.</p>{% endif %}
+</section>
+{% endif %}
+<section class="panel"><h2>Containers</h2>
+  {% if members %}<div class="table-wrap" role="region" aria-label="Container inventory" tabindex="0"><table class="container-table"><thead><tr><th scope="col">Container</th><th scope="col">Image</th><th scope="col">Compose service</th><th scope="col">Docker host</th>{% if not active_stack %}<th scope="col">Stack</th>{% endif %}</tr></thead><tbody>
+  {% for item in members %}<tr>
+    <td><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a></td><td>{% if item.image %}<code>{{ item.image }}</code>{% else %}—{% endif %}</td><td>{{ item.service_name or '—' }}</td>
+    <td>{% if item.docker_host_id %}<a href="{{ url_for('ui.hosts', host_id=item.docker_host_id) }}">{{ docker_hosts[item.docker_host_id].hostname }}</a>{% else %}<span class="muted">Unassigned</span>{% endif %}</td>
+    {% if not active_stack %}<td>{% if item.stack_id %}<a href="{{ url_for('ui.containers', stack_id=item.stack_id) }}">{{ item.stack_name }}</a>{% else %}—{% endif %}</td>{% endif %}
+  </tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="inset muted">No containers recorded{{ ' in this stack' if active_stack else '' }}.</p>{% endif %}
+</section>
+{% if admin %}
+<section class="panel" id="new-container"><h2>New container</h2>
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='host') }}">
+    {{ hidden() }}<input type="hidden" name="is_container" value="1">
+    <label>Container name<input name="hostname" required maxlength="253"></label>
+    <label>Docker host<select name="docker_host_id"><option value="">None</option>
+      {% for item in docker_hosts.values() %}<option value="{{ item.id }}">{{ item.hostname }}</option>{% endfor %}
+    </select></label>
+    {{ container_fields(stacks, active_stack.id if active_stack else none) }}
+    <label>Description<input name="description" maxlength="255"></label>
+    <small class="form-hint">A stack supplies the Docker host when the host field is empty.</small>
+    <button>Create container</button>
+  </form>
+</section>
+<section class="panel" id="stack-properties"><h2>{{ 'Stack properties' if active_stack else 'New Docker stack' }}</h2>
+  {% if docker_hosts %}<form class="fields inline" method="post" action="{{ url_for('ui.change', kind='stack') }}">
+    {{ hidden() }}{% if active_stack %}<input type="hidden" name="stack_id" value="{{ active_stack.id }}">{% endif %}
+    <label>Stack name<input name="name" required maxlength="80" value="{{ active_stack.name if active_stack else '' }}"></label>
+    <label>Docker host<select name="docker_host_id" required><option value="">Select host</option>
+      {% for item in docker_hosts.values() %}<option value="{{ item.id }}" {% if active_stack and active_stack.docker_host_id == item.id %}selected{% endif %}>{{ item.hostname }}</option>{% endfor %}
+    </select></label>
+    <label>Description<input name="description" maxlength="255" value="{{ active_stack.description if active_stack else '' }}"></label>
+    <button>{{ 'Save stack' if active_stack else 'Create stack' }}</button>
+  </form>{% else %}<p class="inset">Mark a <a href="{{ url_for('ui.hosts') }}">host</a> as <strong>Runs Docker</strong> to create a stack.</p>{% endif %}
+  {% if active_stack %}{{ remove('stack', 'Delete stack', record=active_stack) }}{% endif %}
+</section>
+{% endif %}
+{% endblock %}

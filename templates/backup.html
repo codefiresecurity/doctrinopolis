@@ -16,7 +16,7 @@
     <p>Restoring replaces the live inventory, accounts, and audit history. Everyone will need to sign in again using an account from the backup.</p>
     <p>A copy of the live database is saved in the server’s recovery directory before replacement.</p>
     <label>Doctrinopolis SQLite backup<input name="backup_file" type="file" accept=".sqlite3,.sqlite,.db,application/x-sqlite3,application/vnd.sqlite3" required></label>
-    <small class="form-hint">Use a backup from this version, up to {{ max_mib }} MiB.</small>
+    <small class="form-hint">Use a compatible Doctrinopolis backup, up to {{ max_mib }} MiB.</small>
     <label>Current password<input name="current_password" type="password" autocomplete="current-password" required maxlength="256"></label>
     <label class="check"><span><input type="checkbox" name="confirm_restore" value="yes" required> Replace the live database with this backup</span></label>
     <button class="danger">Validate and restore</button>

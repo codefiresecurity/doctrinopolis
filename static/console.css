@@ -177,6 +177,7 @@ tbody tr:hover td, tbody tr:focus-within td { background: #d8d8f3; }
 .address-grid tbody tr:target td { background: var(--selection); border-bottom-color: var(--selection-edge); }
 .address-grid tr:target td:first-child { box-shadow: inset 3px 0 var(--selection-edge); }
 td:first-child code { white-space: nowrap; }
+.container-table td code { white-space: nowrap; }
 .address-tools, .address-filter, .search, .pager { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
 .address-tools, .pager { padding: .16rem .35rem; background: var(--face); font-size: .875rem; }
 .address-tools { gap: .25rem 1rem; }

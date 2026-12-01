@@ -34,6 +34,20 @@ CREATE TABLE IF NOT EXISTS hosts (
     docker_host INTEGER NOT NULL DEFAULT 0 CHECK (docker_host IN (0, 1)),
     docker_host_id INTEGER REFERENCES hosts(id) ON DELETE RESTRICT CHECK (docker_host_id IS NULL OR vm_host_id IS NULL)
 );
+CREATE TABLE IF NOT EXISTS docker_stacks (
+    id INTEGER PRIMARY KEY,
+    docker_host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE RESTRICT,
+    name TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(name)) BETWEEN 1 AND 80),
+    description TEXT NOT NULL DEFAULT '',
+    UNIQUE (docker_host_id, name)
+);
+CREATE TABLE IF NOT EXISTS container_details (
+    host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+    stack_id INTEGER REFERENCES docker_stacks(id) ON DELETE RESTRICT,
+    image TEXT NOT NULL DEFAULT '',
+    service_name TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS container_details_stack ON container_details (stack_id);
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,

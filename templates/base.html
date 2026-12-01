@@ -1,6 +1,6 @@
 {% macro host_tree(items) %}
 <ul class="tree">
-  {% for item in items %}<li><a {% if host and host.id == item.id %}aria-current="page"{% endif %} href="{{ url_for('ui.hosts', host_id=item.id) }}"><span class="tool-icon {{ 'hypervisor' if item.hypervisor else ('docker-icon' if item.docker_host or item.docker_host_id else 'machine') }}" aria-hidden="true"></span><span>{{ item.hostname }}</span></a></li>{% endfor %}
+  {% for item in items %}<li><a {% if host and host.id == item.id %}aria-current="page"{% endif %} href="{{ url_for('ui.hosts', host_id=item.id) }}"><span class="tool-icon {{ 'docker-icon' if item.is_container or item.docker_host else ('hypervisor' if item.hypervisor else 'machine') }}" aria-hidden="true"></span><span>{{ item.hostname }}</span></a></li>{% endfor %}
 </ul>
 {% endmacro %}
 <!doctype html>
@@ -17,7 +17,8 @@
   <nav class="toolbar" aria-label="Main navigation">
     <a {% if view == 'dashboard' %}aria-current="page"{% endif %} href="{{ url_for('ui.home') }}"><span class="tool-icon dashboard-icon" aria-hidden="true"></span>Dashboard</a>
     <a {% if view == 'networks' %}aria-current="page"{% endif %} href="{{ url_for('ui.networks') }}"><span class="tool-icon folder" aria-hidden="true"></span>Networks</a>
-    <a {% if view == 'hosts' %}aria-current="page"{% endif %} href="{{ url_for('ui.hosts') }}"><span class="tool-icon machine" aria-hidden="true"></span>Hosts</a>
+    <a {% if view == 'hosts' and not (host and host.is_container) %}aria-current="page"{% endif %} href="{{ url_for('ui.hosts') }}"><span class="tool-icon machine" aria-hidden="true"></span>Hosts</a>
+    <a {% if view == 'containers' or (view == 'hosts' and host and host.is_container) %}aria-current="page"{% endif %} href="{{ url_for('ui.containers') }}"><span class="tool-icon docker-icon" aria-hidden="true"></span>Containers</a>
     <a {% if view == 'map' %}aria-current="page"{% endif %} href="{{ url_for('ui.network_map') }}"><span class="tool-icon map-icon" aria-hidden="true"></span>Network map</a>
     {% if admin %}<a {% if view == 'users' %}aria-current="page"{% endif %} href="{{ url_for('ui.users') }}"><span class="tool-icon person" aria-hidden="true"></span>Users</a>
     <a {% if view == 'audit' %}aria-current="page"{% endif %} href="{{ url_for('ui.audit_log') }}"><span class="tool-icon ledger" aria-hidden="true"></span>Audit log</a>
@@ -32,7 +33,14 @@
   <div class="workspace">
     {% if g.user %}
     <aside aria-label="Inventory navigation">
-      {% if view == 'hosts' %}
+      {% if view == 'containers' %}
+      <div class="pane-title">Docker inventory</div>
+      <ul class="tree">
+        <li><a {% if not active_stack %}aria-current="page"{% endif %} href="{{ url_for('ui.containers') }}"><span class="tool-icon docker-icon" aria-hidden="true"></span> All containers</a></li>
+        {% for item in stacks %}<li><a {% if active_stack and active_stack.id == item.id %}aria-current="page"{% endif %} href="{{ url_for('ui.containers', stack_id=item.id) }}"><span class="tool-icon folder" aria-hidden="true"></span><span>{{ item.name }}<small>{{ item.docker_hostname }}</small></span></a></li>{% endfor %}
+      </ul>
+      {% if admin %}<a class="button side-action" href="#new-container">New container</a>{% endif %}
+      {% elif view == 'hosts' %}
       <div class="pane-title">Host inventory</div>
       {% for tag, items in folders %}
       <details class="tag-folder" {% if (host and tag in host_tags) or (not host and loop.first) %}open{% endif %}>

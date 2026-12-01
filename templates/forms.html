@@ -7,11 +7,20 @@
 {% if record %}<input type="hidden" name="record_id" value="{{ record.id }}">{% endif %}
 {% endmacro %}
 
+{% macro container_fields(stacks, selected_stack=none, image='', service='') %}
+<label>Docker stack<select name="stack_id"><option value="">None</option>
+  {% for item in stacks %}<option value="{{ item.id }}" {% if selected_stack == item.id %}selected{% endif %}>{{ item.name }} ({{ item.docker_hostname }})</option>{% endfor %}
+</select></label>
+<label>Image<input name="image" maxlength="255" value="{{ image }}" placeholder="nginx:alpine"></label>
+<label>Compose service<input name="service_name" maxlength="80" value="{{ service }}" placeholder="web"></label>
+{% endmacro %}
+
 {% macro remove(kind, label, net=none, ip=none, record=none, host=none, warning='') %}
 <details class="remove"><summary>{{ label }}</summary>
   <form method="post" action="{{ url_for('ui.change', kind=kind) }}">
     {{ hidden(net, ip, record) }}
     {% if host %}<input type="hidden" name="host_id" value="{{ host.id }}">{% endif %}
+    {% if kind == 'stack' and record %}<input type="hidden" name="stack_id" value="{{ record.id }}">{% endif %}
     {% if warning %}<p>{{ warning }}</p>{% endif %}
     <button class="danger" name="operation" value="delete">Confirm {{ label|lower }}</button>
   </form>

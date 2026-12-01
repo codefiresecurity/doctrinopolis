@@ -6,14 +6,22 @@ from contextlib import closing
 
 
 # Parent tables precede their dependents. Session tokens and local settings are installation-specific.
-INVENTORY_TABLES = ('users', 'networks', 'hosts', 'tags', 'host_tags', 'addresses',
+CONTAINER_TABLES = ('docker_stacks', 'container_details')
+INVENTORY_TABLES = ('users', 'networks', 'hosts', *CONTAINER_TABLES, 'tags', 'host_tags', 'addresses',
                     'virtual_ip_hosts', 'dhcp_pools', 'ports', 'audit')
 BACKUP_TABLES = set(INVENTORY_TABLES) | {'settings', 'login_sessions'}
 COLUMN_TYPES = {'INTEGER': int, 'TEXT': str}
 
 
-def copy_inventory(source, target, *, validate_types=False):
-    for table in INVENTORY_TABLES:
+def backfill_containers(db):
+    db.execute('''
+        INSERT OR IGNORE INTO container_details (host_id)
+        SELECT id FROM hosts WHERE docker_host_id IS NOT NULL
+    ''')
+
+
+def copy_inventory(source, target, *, tables=INVENTORY_TABLES, validate_types=False):
+    for table in tables:
         columns = target.execute(f'PRAGMA table_info({table})').fetchall()
         names = ', '.join(f'"{column[1]}"' for column in columns)
         placeholders = ', '.join('?' for _ in columns)
@@ -36,10 +44,12 @@ def stage_inventory(upload, stage, schema):
         source.execute('PRAGMA trusted_schema = OFF')
         tables = {name: kind for scope, name, kind, *_ in source.execute('PRAGMA table_list')
                   if scope == 'main' and not name.startswith('sqlite_')}
-        if tables != dict.fromkeys(BACKUP_TABLES, 'table') or source.execute(
+        legacy = tables == dict.fromkeys(BACKUP_TABLES.difference(CONTAINER_TABLES), 'table')
+        if (not legacy and tables != dict.fromkeys(BACKUP_TABLES, 'table')) or source.execute(
                 "SELECT 1 FROM sqlite_schema WHERE type = 'trigger' LIMIT 1").fetchone():
-            raise ValueError('Choose a Doctrinopolis backup from this version.')
-        for table in INVENTORY_TABLES:
+            raise ValueError('Choose a compatible Doctrinopolis backup.')
+        inventory = tuple(table for table in INVENTORY_TABLES if table in tables)
+        for table in inventory:
             expected = {column[1] for column in stage.execute(f'PRAGMA table_info({table})')}
             actual = {column[1] for column in source.execute(f'PRAGMA table_xinfo({table})') if column[6] == 0}
             if expected != actual:
@@ -49,7 +59,9 @@ def stage_inventory(upload, stage, schema):
         with stage:
             stage.execute('BEGIN')
             stage.execute('PRAGMA defer_foreign_keys = ON')
-            copy_inventory(source, stage, validate_types=True)
+            copy_inventory(source, stage, tables=inventory, validate_types=True)
+            if legacy:
+                backfill_containers(stage)
             validate_inventory(stage)
 
 
@@ -82,6 +94,23 @@ def validate_inventory(db):
         SELECT 1 FROM virtual_ip_hosts JOIN addresses USING (network_id, ip) WHERE virtual_name IS NULL
     ''').fetchone():
         raise ValueError('The backup links a virtual IP relationship to an ordinary address.')
+    if db.execute('''
+        SELECT 1 FROM docker_stacks JOIN hosts ON hosts.id = docker_stacks.docker_host_id
+        WHERE hosts.docker_host != 1
+    ''').fetchone():
+        raise ValueError('The backup assigns a stack to a host that does not run Docker.')
+    if db.execute('''
+        SELECT 1 FROM container_details JOIN hosts ON hosts.id = container_details.host_id
+        LEFT JOIN docker_stacks ON docker_stacks.id = container_details.stack_id
+        WHERE hosts.vm_host_id IS NOT NULL
+           OR (container_details.stack_id IS NOT NULL AND hosts.docker_host_id IS NOT docker_stacks.docker_host_id)
+    ''').fetchone():
+        raise ValueError('The backup contains inconsistent container placement.')
+    if db.execute('''
+        SELECT 1 FROM hosts LEFT JOIN container_details ON container_details.host_id = hosts.id
+        WHERE hosts.docker_host_id IS NOT NULL AND container_details.host_id IS NULL
+    ''').fetchone():
+        raise ValueError('The backup is missing details for a Docker container.')
 
     hosts = {item[0]: item for item in db.execute('SELECT id, vm_host_id, docker_host_id, hypervisor, docker_host FROM hosts')}
     visited = set()
