@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% from 'forms.html' import hidden, pagination with context %}
+{% block content %}
+{% if view == 'users' %}
+<section class="panel"><h1>Local users</h1><div class="table-wrap"><table><thead><tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+  {% for item in users %}<tr><td>{{ item.username }}</td><td>{{ item.role }}</td><td>{{ 'Enabled' if item.enabled else 'Disabled' }}</td>
+    <td><details><summary>Manage {{ item.username }}</summary>
+      {% if item.id != g.user.id %}
+      <form class="fields" method="post" action="{{ url_for('ui.change', kind='user') }}">
+        {{ hidden() }}<input type="hidden" name="user_id" value="{{ item.id }}">
+        <label>New password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+        <button name="operation" value="reset-password">Reset password</button>
+      </form>
+      {% else %}<p class="inset"><a href="{{ url_for('ui.account') }}">Change your password in My account</a></p>{% endif %}
+      <form class="fields" method="post" action="{{ url_for('ui.change', kind='user') }}">
+        {{ hidden() }}<input type="hidden" name="user_id" value="{{ item.id }}">
+        <button name="operation" value="{{ 'disable' if item.enabled else 'enable' }}">{{ 'Disable account' if item.enabled else 'Enable account' }}</button>
+      </form>
+    </details></td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="panel"><h2>Add user</h2>
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='user') }}">
+    {{ hidden() }}
+    <label>Username<input name="username" autocomplete="off" required maxlength="50"></label>
+    <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+    <label>Role<select name="role"><option value="viewer">Read-only</option><option value="admin">Administrator</option></select></label>
+    <button>Create user</button>
+  </form>
+</section>
+{% else %}
+<section class="panel"><h1>Audit log</h1><div class="table-wrap"><table><thead><tr><th>Time (UTC)</th><th>User</th><th>Action</th><th>Record</th></tr></thead><tbody>
+  {% for event in events %}<tr><td><code>{{ event.recorded_at }}</code></td><td>{{ event.actor }}</td><td>{{ event.action }}</td><td>{{ event.target }}</td></tr>{% endfor %}
+</tbody></table></div>{{ pagination('ui.audit_log', page, pages) }}</section>
+{% endif %}
+{% endblock %}

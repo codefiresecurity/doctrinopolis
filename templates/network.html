@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% from 'forms.html' import hidden, remove, pagination with context %}
+{% macro pool_form(pool=none) %}
+<form class="fields inline" method="post" action="{{ url_for('ui.change', kind='pool') }}">
+  {{ hidden(net, record=pool) }}
+  <label>Start IP<input name="first_ip" required maxlength="15" value="{{ ip_text(pool.first_ip) if pool else '' }}"></label>
+  <label>End IP<input name="last_ip" required maxlength="15" value="{{ ip_text(pool.last_ip) if pool else '' }}"></label>
+  <label>Description<input name="description" maxlength="255" value="{{ pool.description if pool else '' }}"></label>
+  <button>{{ 'Save range' if pool else 'Add range' }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+{% if net %}
+<section class="panel">
+  <h1>{{ net.name }} <code>{{ net.cidr }}</code></h1>
+  <div class="subbar"><a href="#addresses">Addresses</a><a href="#dhcp">DHCP ranges</a><a href="{{ url_for('ui.network_map', network_id=net.id) }}">Network map</a>{% if admin %}<a href="#properties">Properties</a>{% endif %}</div>
+  <dl class="facts"><div><dt>Subnet mask</dt><dd><code>{{ mask }}</code></dd></div><div><dt>VLAN ID</dt><dd>{{ net.vlan_id if net.vlan_id is not none else '—' }}</dd></div><div><dt>Assigned / usable</dt><dd>{{ '{:,}'.format(count) }} / {{ '{:,}'.format(usable) }}</dd></div><div><dt>Default gateway</dt><dd>{% if default %}<a href="{{ url_for('ui.address', network_id=net.id, ip=ip_text(default.ip), assigned_page=page if assigned_only else none) }}"><code>{{ ip_text(default.ip) }}</code></a>{% else %}—{% endif %}</dd></div></dl>
+  {% if net.description %}<p class="inset">{{ net.description }}</p>{% endif %}
+</section>
+<section class="panel" id="addresses">
+  <h2>Addresses</h2>
+  <div class="address-tools">
+    <nav class="address-filter" aria-label="Filter addresses">
+      <a class="button" {% if not assigned_only %}aria-current="true"{% endif %} href="{{ url_for('ui.network', network_id=net.id) }}">All IPs</a>
+      <a class="button" {% if assigned_only %}aria-current="true"{% endif %} href="{{ url_for('ui.network', network_id=net.id, assigned=1) }}">Assigned only</a>
+    </nav>
+    <form class="search" method="get" action="{{ url_for('ui.network', network_id=net.id) }}">
+      {% if assigned_only %}<input type="hidden" name="assigned" value="1"><input type="hidden" name="page" value="{{ page }}">{% endif %}
+      <label for="jump-ip">Jump to IP</label><input id="jump-ip" name="ip" maxlength="15" required placeholder="{{ ip_text(net.first_ip) }}"><button>Go</button>
+    </form>
+  </div>
+  {% if entries %}
+  <div class="table-wrap" role="region" aria-label="Address table" tabindex="0"><table class="address-grid">
+    <thead><tr><th>Address</th><th>State</th><th>Host / Virtual IP</th><th>Interface</th><th>Description</th></tr></thead>
+    <tbody>{% for ip, reserved, entry, dhcp in entries %}<tr id="address-{{ ip_text(ip) }}">
+      <td><a href="{{ url_for('ui.address', network_id=net.id, ip=ip_text(ip), assigned_page=page if assigned_only else none) }}"><code>{{ ip_text(ip) }}</code></a></td>
+      <td>{% if reserved %}<span class="state reserved">{{ reserved }}</span>{% elif entry and entry.virtual_name %}<span class="state virtual">Virtual IP</span>{% elif entry %}<span class="state assigned">Assigned</span>{% else %}<span class="muted">Unassigned</span>{% endif %}
+        {% if dhcp %}<span class="state dhcp">DHCP</span>{% endif %}
+        {% if entry and entry.gateway %}<span class="state gateway">{{ 'Default gateway' if entry.default_gateway else 'Gateway' }}</span>{% endif %}</td>
+      <td>{% if entry and entry.virtual_name %}{{ entry.virtual_name }}{% elif entry %}<a href="{{ url_for('ui.hosts', host_id=entry.host_id) }}">{{ entry.hostname }}</a>{% endif %}</td>
+      <td>{{ entry.interface if entry else '' }}</td><td>{{ entry.description if entry else '' }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {{ pagination('ui.network', page, pages, network_id=net.id, assigned=1 if assigned_only else none) }}
+  {% else %}<p class="inset muted">No assigned IPs in this network.</p>{% endif %}
+</section>
+<section class="panel" id="dhcp">
+  <h2>DHCP ranges</h2>
+  {% for pool in pools %}
+  <div class="record"><code>{{ ip_text(pool.first_ip) }} – {{ ip_text(pool.last_ip) }}</code> {{ pool.description }}
+    {% if admin %}<details><summary>Edit range</summary>{{ pool_form(pool) }}{{ remove('pool', 'Delete range', net, record=pool) }}</details>{% endif %}
+  </div>
+  {% else %}<p class="inset muted">No DHCP ranges recorded.</p>{% endfor %}
+  {% if admin %}<details class="inset"><summary>Add DHCP range</summary>{{ pool_form() }}</details>{% endif %}
+</section>
+{% if admin %}<section class="panel" id="properties"><h2>Network properties</h2>
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='network') }}">
+    {{ hidden(net) }}<label>Name<input name="name" required maxlength="80" value="{{ net.name }}"></label>
+    <label>VLAN ID (optional)<input name="vlan_id" type="number" min="1" max="4094" step="1" placeholder="1–4094" value="{{ net.vlan_id if net.vlan_id is not none else '' }}"></label>
+    <label>Description<input name="description" maxlength="255" value="{{ net.description }}"></label><button>Save properties</button>
+  </form>
+  {{ remove('network', 'Delete network', net, warning='This also removes the subnet’s DHCP ranges.') }}
+</section>{% endif %}
+{% else %}
+<section class="panel"><h1>Network inventory</h1><p class="inset">{% if admin %}Select New network in the sidebar to add your first subnet.{% else %}No networks have been added yet.{% endif %}</p></section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% from 'forms.html' import hidden with context %}
+{% block title %}My account · Doctrinopolis{% endblock %}
+{% block content %}
+<section class="panel"><h1>My account</h1><dl class="facts">
+  <div><dt>Username</dt><dd>{{ g.user.username }}</dd></div><div><dt>Role</dt><dd>{{ 'Administrator' if g.user.role == 'admin' else 'Read-only' }}</dd></div>
+</dl></section>
+<section class="panel"><h2>Change password</h2>
+  <form class="fields inline" method="post" action="{{ url_for('ui.account') }}">
+    {{ hidden() }}
+    <label>Current password<input name="current_password" type="password" autocomplete="current-password" required maxlength="256"></label>
+    <label>New password<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+    <label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+    <button>Change password</button>
+    <small class="form-hint">Changing your password signs you out of all sessions.</small>
+  </form>
+</section>
+{% endblock %}

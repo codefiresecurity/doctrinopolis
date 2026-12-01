@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+{% from 'forms.html' import hidden, remove with context %}
+{% block content %}
+{% if host %}
+<section class="panel"><h1>{{ host.hostname }}</h1>
+  <div class="subbar"><a href="{{ url_for('ui.network_map', host=host.id, focus=1) }}">Focus on this host in Network map</a></div>
+  <dl class="facts"><div><dt>Hypervisor</dt><dd>{{ 'Yes' if host.hypervisor else 'No' }}</dd></div>
+    <div><dt>Runs Docker</dt><dd>{{ 'Yes' if host.docker_host else 'No' }}</dd></div>
+    {% for item in hosts if item.id == (host.vm_host_id or host.docker_host_id) %}
+      <div><dt>{{ 'Docker host' if host.docker_host_id else 'VM host' }}</dt><dd><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a></dd></div>
+    {% endfor %}
+    {% if host_tags %}<div><dt>Tags</dt><dd>{% for tag in host_tags %}<span class="tag-chip">{{ tag }}</span> {% endfor %}</dd></div>{% endif %}
+  </dl>
+  {% if host.description %}<p class="inset">{{ host.description }}</p>{% endif %}
+</section>
+<section class="panel"><h2>Interfaces and addresses</h2>
+  {% if links %}<div class="table-wrap"><table><thead><tr><th>Address</th><th>Network</th><th>Interface</th><th>Gateway</th><th>Description</th></tr></thead><tbody>
+    {% for item in links %}<tr><td><a href="{{ url_for('ui.address', network_id=item.network_id, ip=ip_text(item.ip)) }}"><code>{{ ip_text(item.ip) }}</code></a></td><td>{{ item.name }}</td><td>{{ item.interface }}</td><td>{{ 'Default' if item.default_gateway else ('Yes' if item.gateway else '—') }}</td><td>{{ item.description }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="inset muted">No addresses assigned. Select an IP from a network to assign it to this host.</p>{% endif %}
+</section>
+{% if virtual_links %}
+<section class="panel"><h2>Virtual IP relationships</h2>
+  <div class="table-wrap"><table><thead><tr><th>Virtual IP</th><th>Address</th><th>Relationship</th></tr></thead><tbody>
+    {% for item in virtual_links %}<tr><td>{{ item.virtual_name }}</td><td><a href="{{ url_for('ui.address', network_id=item.network_id, ip=ip_text(item.ip), _anchor='linked-hosts') }}"><code>{{ ip_text(item.ip) }}</code></a></td><td>{{ vip_roles[item.role] }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+<section class="panel"><h2>Ports</h2>
+  {% if services %}<div class="table-wrap"><table><thead><tr><th>Address</th><th>Port</th><th>Protocol</th><th>Status</th><th>Description</th></tr></thead><tbody>
+    {% for port in services %}<tr><td><a href="{{ url_for('ui.address', network_id=port.network_id, ip=ip_text(port.ip), _anchor='ports') }}"><code>{{ ip_text(port.ip) }}</code></a></td>
+      <td><code>{{ port.port_start }}{% if port.port_end != port.port_start %}–{{ port.port_end }}{% endif %}</code></td><td>{{ port.protocol }}</td><td>{{ port.status }}</td><td>{{ port.description }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="inset muted">No ports recorded. Add ports from an assigned IP.</p>{% endif %}
+</section>
+{% if host.hypervisor %}<section class="panel"><h2>VM guests</h2><ul class="inset guests">
+  {% for item in hosts if item.vm_host_id == host.id %}<li><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a></li>{% else %}<li class="muted">No guests assigned.</li>{% endfor %}
+</ul></section>{% endif %}
+{% if host.docker_host %}<section class="panel"><h2>Docker containers</h2><ul class="inset guests">
+  {% for item in hosts if item.docker_host_id == host.id %}<li><a href="{{ url_for('ui.hosts', host_id=item.id) }}">{{ item.hostname }}</a></li>{% else %}<li class="muted">No containers assigned.</li>{% endfor %}
+</ul></section>{% endif %}
+{% elif not admin %}<section class="panel"><h1>Host inventory</h1><p class="inset">{{ 'Select a host in the sidebar.' if hosts else 'No hosts have been added yet.' }}</p></section>{% endif %}
+{% if admin %}
+<section class="panel" id="new-host"><h{{ '2' if host else '1' }}>{{ 'Host properties' if host else 'New host' }}</h{{ '2' if host else '1' }}>
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='host') }}">
+    {{ hidden() }}{% if host %}<input type="hidden" name="host_id" value="{{ host.id }}">{% endif %}
+    <label>Hostname<input name="hostname" required maxlength="253" value="{{ host.hostname if host else '' }}"></label>
+    <label>Description<input name="description" maxlength="255" value="{{ host.description if host else '' }}"></label>
+    <fieldset class="tag-fields"><legend>Tags</legend>
+      {% if available_tags %}
+      <details class="tag-picker">
+        <summary>Existing tags{% if host_tags %} ({{ host_tags|length }} selected){% endif %}</summary>
+        <div class="tag-options">
+          {% for tag in available_tags %}
+          <label class="tag-option"><input type="checkbox" name="existing_tags" value="{{ tag.name_key }}" {% if tag.name in host_tags %}checked{% endif %}> {{ tag.name }}</label>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      <label>New tags<input name="tags" maxlength="512" placeholder="Production, Web" aria-describedby="tag-help"></label>
+      <small id="tag-help" class="form-hint">Separate new tags with commas.</small>
+    </fieldset>
+    <fieldset class="hosting-fields"><legend>Hosting</legend>
+    <label class="check"><input type="checkbox" name="hypervisor" {% if host and host.hypervisor %}checked{% endif %}> Hypervisor</label>
+    <label class="check"><input type="checkbox" name="docker_host" {% if host and host.docker_host %}checked{% endif %}> Runs Docker</label>
+    <label>VM host<select name="vm_host_id"><option value="">None</option>{% for item in hosts if item.hypervisor and (not host or item.id != host.id) %}
+      <option value="{{ item.id }}" {% if host and item.id == host.vm_host_id %}selected{% endif %}>{{ item.hostname }}</option>{% endfor %}</select></label>
+    <label>Docker host<select name="docker_host_id"><option value="">None</option>{% for item in hosts if item.docker_host and (not host or item.id != host.id) %}
+      <option value="{{ item.id }}" {% if host and item.id == host.docker_host_id %}selected{% endif %}>{{ item.hostname }}</option>{% endfor %}</select></label>
+    <small class="form-hint">Select one parent for a VM or container.</small>
+    </fieldset>
+    <button>{{ 'Save host' if host else 'Create host' }}</button>
+  </form>
+  {% if host %}{{ remove('host', 'Delete host', host=host) }}{% endif %}
+</section>{% endif %}
+{% endblock %}

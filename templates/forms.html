@@ -1,0 +1,27 @@
+{% macro hidden(net=none, ip=none, record=none) %}
+<input type="hidden" name="csrf" value="{{ csrf() }}">
+<input type="hidden" name="return_to" value="{{ request.full_path }}">
+{% if net %}<input type="hidden" name="network_id" value="{{ net.id }}">{% endif %}
+{% if ip %}<input type="hidden" name="ip" value="{{ ip }}">{% endif %}
+{% if ip and assigned_page %}<input type="hidden" name="assigned_page" value="{{ assigned_page }}">{% endif %}
+{% if record %}<input type="hidden" name="record_id" value="{{ record.id }}">{% endif %}
+{% endmacro %}
+
+{% macro remove(kind, label, net=none, ip=none, record=none, host=none, warning='') %}
+<details class="remove"><summary>{{ label }}</summary>
+  <form method="post" action="{{ url_for('ui.change', kind=kind) }}">
+    {{ hidden(net, ip, record) }}
+    {% if host %}<input type="hidden" name="host_id" value="{{ host.id }}">{% endif %}
+    {% if warning %}<p>{{ warning }}</p>{% endif %}
+    <button class="danger" name="operation" value="delete">Confirm {{ label|lower }}</button>
+  </form>
+</details>
+{% endmacro %}
+
+{% macro pagination(endpoint, page, pages) %}
+<nav class="pager" aria-label="Pagination">
+  {% if page > 1 %}<a class="button" href="{{ url_for(endpoint, page=page-1, **kwargs) }}">Previous</a>{% endif %}
+  <span>Page {{ '{:,}'.format(page) }} / {{ '{:,}'.format(pages) }}</span>
+  {% if page < pages %}<a class="button" href="{{ url_for(endpoint, page=page+1, **kwargs) }}">Next</a>{% endif %}
+</nav>
+{% endmacro %}

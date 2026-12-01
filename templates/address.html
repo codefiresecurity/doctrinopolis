@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% from 'forms.html' import hidden, remove with context %}
+{% macro port_form(port=none) %}
+<form class="fields inline" method="post" action="{{ url_for('ui.change', kind='port') }}">
+  {{ hidden(net, ip, port) }}
+  <label>Port or range<input name="port" required maxlength="20" placeholder="443" value="{% if port %}{{ port.port_start }}{% if port.port_end != port.port_start %}-{{ port.port_end }}{% endif %}{% endif %}"></label>
+  <label>Protocol<select name="protocol">{% for protocol in ['TCP', 'UDP'] %}<option {% if port and port.protocol == protocol %}selected{% endif %}>{{ protocol }}</option>{% endfor %}</select></label>
+  <label>Status<select name="status">{% for status in ['Open', 'Closed', 'Unknown'] %}<option {% if port and port.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+  <label>Description<input name="description" maxlength="255" value="{{ port.description if port else '' }}"></label>
+  <button>{{ 'Save port' if port else 'Add port' }}</button>
+</form>
+{% endmacro %}
+{% macro assignment_form(virtual=false) %}
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='address') }}">
+    {{ hidden(net, ip) }}
+    {% if virtual %}
+    <input type="hidden" name="assignment_type" value="virtual">
+    <label>Virtual IP name<input name="virtual_name" required maxlength="80" placeholder="Firewall failover" value="{{ entry.virtual_name or '' if entry else '' }}"></label>
+    {% else %}
+    <label>Existing host<select name="host_id"><option value="">Select host</option>{% for host in hosts %}<option value="{{ host.id }}" {% if entry and entry.host_id == host.id %}selected{% endif %}>{{ host.hostname }}</option>{% endfor %}</select></label>
+    {% if not entry or entry.virtual_name %}<label>Or create hostname<input name="new_hostname" maxlength="253"></label>{% endif %}
+    {% endif %}
+    <label>Interface name<input name="interface" maxlength="64" placeholder="eth0" value="{{ entry.interface if entry else '' }}"></label>
+    <label>Description<input name="description" maxlength="255" value="{{ entry.description if entry else '' }}"></label>
+    <label class="check"><input type="checkbox" name="gateway" {% if entry and entry.gateway %}checked{% endif %}> Gateway</label>
+    <label class="check"><input type="checkbox" name="default_gateway" {% if entry and entry.default_gateway %}checked{% endif %}> Default gateway</label>
+    <button>{{ ('Save virtual IP' if entry and entry.virtual_name else 'Assign virtual IP') if virtual else ('Save assignment' if entry and entry.host_id else 'Assign to host') }}</button>
+  </form>
+{% endmacro %}
+{% block content %}
+<section class="panel">
+  <h1><code>{{ ip }}</code> {% if entry %}{{ entry.virtual_name or entry.hostname }}{% endif %}</h1>
+  {% set return_anchor = 'addresses' if assigned_page and not entry else 'address-' ~ ip %}
+  <div class="subbar"><a href="{{ url_for('ui.network', network_id=net.id, page=assigned_page or page, assigned=1 if assigned_page else none, _anchor=return_anchor) }}">{{ net.name }} · {{ net.cidr }}</a>{% if entry %}{% if entry.host_id %}<a href="{{ url_for('ui.hosts', host_id=entry.host_id) }}">Host details</a>{% else %}<a href="#linked-hosts">Linked hosts</a><a href="{{ url_for('ui.network_map', network_id=net.id, vip=entry.ip) }}">Network map</a>{% endif %}<a href="#ports">Ports</a>{% endif %}</div>
+  <dl class="facts"><div><dt>State</dt><dd>{{ reserved or ('Virtual IP' if entry and entry.virtual_name else ('Assigned' if entry else 'Unassigned')) }}</dd></div>
+    {% if pool %}<div><dt>DHCP range</dt><dd><code>{{ ip_text(pool.first_ip) }} – {{ ip_text(pool.last_ip) }}</code> {{ pool.description }}</dd></div>{% endif %}
+    {% if entry %}<div><dt>Interface</dt><dd>{{ entry.interface or '—' }}</dd></div><div><dt>Gateway</dt><dd>{{ 'Default' if entry.default_gateway else ('Yes' if entry.gateway else 'No') }}</dd></div>{% endif %}
+  </dl>
+  {% if entry and entry.description %}<p class="inset">{{ entry.description }}</p>{% endif %}
+</section>
+{% if admin and not reserved %}<section class="panel"><h2>{{ 'Edit assignment' if entry else 'Assign address' }}</h2>
+  {% if entry and entry.virtual_name %}
+    {{ assignment_form(true) }}
+    <details class="inset"><summary>Assign to a host instead</summary>{{ assignment_form() }}</details>
+  {% else %}
+    {{ assignment_form() }}
+    <details class="inset"><summary>{{ 'Convert to virtual IP' if entry else 'Assign as virtual IP' }}</summary>{{ assignment_form(true) }}</details>
+  {% endif %}
+  {% if entry %}{{ remove('address', 'Unassign IP', net, ip, warning='This also deletes the port records and host links attached to this virtual IP.' if entry.virtual_name else 'This also deletes the port records attached to this address.') }}{% endif %}
+</section>{% endif %}
+{% if entry and entry.virtual_name %}
+<section class="panel" id="linked-hosts"><h2>Linked hosts</h2>
+  {% if virtual_links %}<div class="table-wrap"><table><thead><tr><th>Host</th><th>Relationship</th>{% if admin %}<th>Actions</th>{% endif %}</tr></thead><tbody>
+    {% for link in virtual_links %}<tr>
+      <td><a href="{{ url_for('ui.hosts', host_id=link.host_id) }}">{{ link.hostname }}</a></td><td>{{ vip_roles[link.role] }}</td>
+      {% if admin %}<td><form method="post" action="{{ url_for('ui.change', kind='virtual-link') }}">
+        {{ hidden(net, ip) }}<input type="hidden" name="host_id" value="{{ link.host_id }}"><input type="hidden" name="role" value="{{ link.role }}">
+        <button name="operation" value="delete" aria-label="Remove {{ link.hostname }} as {{ vip_roles[link.role]|lower }}">Remove</button>
+      </form></td>{% endif %}
+    </tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="inset muted">No hosts linked to this virtual IP.</p>{% endif %}
+  {% if admin and hosts %}
+  <form class="fields inline" method="post" action="{{ url_for('ui.change', kind='virtual-link') }}">
+    {{ hidden(net, ip) }}
+    <label>Host<select name="host_id" required><option value="">Select host</option>{% for host in hosts %}<option value="{{ host.id }}">{{ host.hostname }}</option>{% endfor %}</select></label>
+    <label>Relationship<select name="role" aria-describedby="vip-role-hint">{% for role, label in vip_roles.items() %}<option value="{{ role }}">{{ label }}</option>{% endfor %}</select></label>
+    <button>Link host</button>
+    <small id="vip-role-hint" class="form-hint">A failover member can take over the IP. A consumer uses the IP to reach a service or gateway.</small>
+  </form>
+  {% elif admin %}<p class="inset"><a href="{{ url_for('ui.hosts', _anchor='new-host') }}">Create a host</a> to link it here.</p>{% endif %}
+</section>
+{% endif %}
+{% if entry %}<section class="panel" id="ports"><h2>Ports</h2>
+  {% if ports %}<div class="table-wrap"><table><thead><tr><th>Port</th><th>Protocol</th><th>Status</th><th>Description</th>{% if admin %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>{% for port in ports %}<tr><td><code>{{ port.port_start }}{% if port.port_end != port.port_start %}–{{ port.port_end }}{% endif %}</code></td><td>{{ port.protocol }}</td><td>{{ port.status }}</td><td>{{ port.description }}</td>
+      {% if admin %}<td><details><summary>Edit</summary>{{ port_form(port) }}{{ remove('port', 'Delete port', net, ip, port) }}</details></td>{% endif %}
+    </tr>{% endfor %}</tbody></table></div>{% else %}<p class="inset muted">No ports recorded.</p>{% endif %}
+  {% if admin %}<details class="inset"><summary>Add port</summary>{{ port_form() }}</details>{% endif %}
+</section>{% endif %}
+{% endblock %}

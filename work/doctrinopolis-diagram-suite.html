@@ -1,0 +1,138 @@
+<div id="doctrinopolis-diagram-demo">
+  <style>
+    #doctrinopolis-diagram-demo { --edge:#9b9b9b; --chrome:#d4d4d4; --ink:#1e1e24; --link:#211984; color:var(--ink); font:14px Arial,Helvetica,sans-serif; }
+    #doctrinopolis-diagram-demo * { box-sizing:border-box; }
+    #doctrinopolis-diagram-demo [hidden] { display:none !important; }
+    #doctrinopolis-diagram-demo .shell { background:#dedede; border:1px solid #777; }
+    #doctrinopolis-diagram-demo .title { display:flex; align-items:center; gap:7px; padding:4px 7px; color:white; background:#29841f; border-bottom:1px solid #1d5e16; }
+    #doctrinopolis-diagram-demo .mark { background:#e9f1e7; border:1px outset white; color:#245c1e; width:22px; text-align:center; font:bold 16px Georgia,serif; }
+    #doctrinopolis-diagram-demo .tools { display:flex; flex-wrap:wrap; gap:3px; padding:3px; background:var(--chrome); border-top:1px solid #fff; border-bottom:1px solid #777; }
+    #doctrinopolis-diagram-demo button { font:inherit; color:inherit; text-align:left; cursor:pointer; }
+    #doctrinopolis-diagram-demo .tools button { padding:3px 9px; border:1px solid; border-color:#fff #888 #888 #fff; background:linear-gradient(#f5f5f5,#c7c7c7); }
+    #doctrinopolis-diagram-demo .tools button[aria-pressed=true] { background:#cbc9ec; border-color:#888 #fff #fff #888; color:var(--link); }
+    #doctrinopolis-diagram-demo .body { display:grid; grid-template-columns:minmax(124px,.68fr) minmax(0,3.5fr) minmax(164px,1fr); align-items:stretch; }
+    #doctrinopolis-diagram-demo .explorer, #doctrinopolis-diagram-demo .inspector { background:#f1f1f1; min-width:0; }
+    #doctrinopolis-diagram-demo .explorer { border-right:4px ridge #aaa; }
+    #doctrinopolis-diagram-demo .inspector { border-left:4px ridge #aaa; }
+    #doctrinopolis-diagram-demo .caption { padding:4px 6px; border-top:1px solid #fff; border-bottom:1px solid var(--edge); background:linear-gradient(#ebebeb,#c9c9c9); font-weight:bold; }
+    #doctrinopolis-diagram-demo .tree { margin:7px; list-style:none; padding:0; }
+    #doctrinopolis-diagram-demo .tree li { margin:3px 0; }
+    #doctrinopolis-diagram-demo .tree li + li { padding-left:.55rem; margin-left:.25rem; border-left:1px dotted #777; }
+    #doctrinopolis-diagram-demo .graph { min-width:0; background-color:#ededed; background-image:radial-gradient(#b8b8b8 1px,transparent 1px); background-size:12px 12px; }
+    #doctrinopolis-diagram-demo .drawing { padding:16px 10px; min-height:255px; }
+    #doctrinopolis-diagram-demo .node { display:block; width:max-content; max-width:100%; margin:0 auto; padding:4px 7px; border:1px solid #8b8b9b; background:#fafafa; box-shadow:inset 1px 1px #fff; color:var(--link); overflow-wrap:anywhere; }
+    #doctrinopolis-diagram-demo .node small { display:block; color:#43434c; font-size:12px; }
+    #doctrinopolis-diagram-demo .node[aria-pressed=true] { outline:2px solid #48439d; outline-offset:1px; }
+    #doctrinopolis-diagram-demo .gateway { background:#edf1dc; }
+    #doctrinopolis-diagram-demo .subnet { background:#f5efd5; }
+    #doctrinopolis-diagram-demo .vm { background:#ebebfa; }
+    #doctrinopolis-diagram-demo .container { background:#e4eff8; }
+    #doctrinopolis-diagram-demo .stem { height:14px; width:0; border-left:1px solid #6a6a6a; margin:auto; }
+    #doctrinopolis-diagram-demo .stem.hosts { border-left-style:dotted; border-left-width:2px; }
+    #doctrinopolis-diagram-demo .branches { position:relative; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    #doctrinopolis-diagram-demo .branches::before { content:""; position:absolute; top:0; left:25%; right:25%; border-top:1px solid #6a6a6a; }
+    #doctrinopolis-diagram-demo .branches > div { min-width:0; }
+    #doctrinopolis-diagram-demo .legend { display:flex; flex-wrap:wrap; gap:5px 12px; padding:5px 7px; background:#e2e2e2; border-top:1px solid #aaa; font-size:12px; }
+    #doctrinopolis-diagram-demo .legend span { display:inline-flex; gap:4px; align-items:center; }
+    #doctrinopolis-diagram-demo .legend i { width:15px; border-top:1px solid #555; }
+    #doctrinopolis-diagram-demo .legend .dotted { border-top:2px dotted #555; }
+    #doctrinopolis-diagram-demo .properties { margin:0; padding:0 7px; }
+    #doctrinopolis-diagram-demo .properties div { padding:5px 0; border-bottom:1px solid #d9d9d9; }
+    #doctrinopolis-diagram-demo .properties dt { font-size:12px; color:#484848; }
+    #doctrinopolis-diagram-demo .properties dd { margin:2px 0 0; overflow-wrap:anywhere; }
+    #doctrinopolis-diagram-demo .inspector-name { padding:7px 7px 2px; color:var(--link); font-weight:bold; overflow-wrap:anywhere; }
+    @media(max-width:790px) { #doctrinopolis-diagram-demo .body { grid-template-columns:minmax(0,2fr) minmax(135px,1fr); } #doctrinopolis-diagram-demo .explorer { display:none; } }
+    @media(max-width:480px) { #doctrinopolis-diagram-demo .body { grid-template-columns:minmax(0,1fr); } #doctrinopolis-diagram-demo .inspector { border-left:0; } #doctrinopolis-diagram-demo .properties { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 8px; } }
+    @media(pointer:coarse) { #doctrinopolis-diagram-demo button { min-height:44px; } }
+  </style>
+  <section class="shell" aria-label="Doctrinopolis diagram suite concept">
+    <header class="title"><span class="mark" aria-hidden="true">D</span><strong>Doctrinopolis</strong><span>Diagrams</span></header>
+    <div class="tools" role="group" aria-label="Diagram view">
+      <button type="button" data-view="topology" aria-pressed="true">Network topology</button>
+      <button type="button" data-view="hosting" aria-pressed="false">Hosting hierarchy</button>
+    </div>
+    <div class="body">
+      <aside class="explorer" aria-label="Map scope">
+        <div class="caption">Scope</div>
+        <ul class="tree"><li>▣ Site · HQ</li><li>▣ Production LAN</li><li>▣ Management LAN</li></ul>
+      </aside>
+      <div class="graph">
+        <div class="drawing" data-drawing="topology" role="group" aria-label="Firewall connecting two subnets and their attached hosts">
+          <button type="button" class="node gateway" data-node="firewall" aria-pressed="false">edge-fw<small>Default gateway</small></button>
+          <div class="stem" aria-hidden="true"></div>
+          <div class="branches">
+            <div><div class="stem" aria-hidden="true"></div>
+              <button type="button" class="node subnet" data-node="prod" aria-pressed="false">Production LAN<small>10.20.10.0/24</small></button>
+              <div class="stem" aria-hidden="true"></div>
+              <button type="button" class="node vm" data-node="vm" aria-pressed="true">app-vm<small>10.20.10.30</small></button>
+              <div class="stem hosts" aria-hidden="true"></div>
+              <button type="button" class="node container" data-node="container" aria-pressed="false">web-container<small>Docker container</small></button>
+            </div>
+            <div><div class="stem" aria-hidden="true"></div>
+              <button type="button" class="node subnet" data-node="mgmt" aria-pressed="false">Management LAN<small>10.20.20.0/24</small></button>
+              <div class="stem" aria-hidden="true"></div>
+              <button type="button" class="node" data-node="hv" aria-pressed="false">hv-01<small>10.20.20.5</small></button>
+            </div>
+          </div>
+        </div>
+        <div class="drawing" data-drawing="hosting" role="group" aria-label="Hypervisor hosts a VM, which hosts a Docker container" hidden>
+          <button type="button" class="node" data-node="hv" aria-pressed="false">hv-01<small>Hypervisor</small></button>
+          <div class="stem hosts" aria-hidden="true"></div>
+          <button type="button" class="node vm" data-node="vm" aria-pressed="true">app-vm<small>Virtual machine · Runs Docker</small></button>
+          <div class="stem hosts" aria-hidden="true"></div>
+          <button type="button" class="node container" data-node="container" aria-pressed="false">web-container<small>Docker container</small></button>
+        </div>
+        <div class="legend"><span><i aria-hidden="true"></i>IP attachment</span><span><i class="dotted" aria-hidden="true"></i>Runs on</span></div>
+      </div>
+      <aside class="inspector" aria-label="Selected item properties">
+        <div class="caption">Properties</div>
+        <div class="selection" aria-live="polite">
+          <div class="inspector-name">app-vm</div>
+          <dl class="properties"><div><dt>Type</dt><dd>VM · Runs Docker</dd></div><div><dt>Parent host</dt><dd>hv-01</dd></div><div><dt>Interface</dt><dd>eth0 · 10.20.10.30</dd></div><div><dt>Tags</dt><dd>Production, Web</dd></div></dl>
+        </div>
+      </aside>
+    </div>
+  </section>
+  <script>
+    (() => {
+      const root = document.getElementById('doctrinopolis-diagram-demo');
+      const views = [...root.querySelectorAll('[data-view]')];
+      const drawings = [...root.querySelectorAll('[data-drawing]')];
+      const nodes = [...root.querySelectorAll('[data-node]')];
+      const title = root.querySelector('.inspector-name');
+      const properties = root.querySelector('.properties');
+      const records = {
+        firewall: ['edge-fw', [['Type', 'Router'], ['Production LAN', '10.20.10.1'], ['Management LAN', '10.20.20.1']]],
+        prod: ['Production LAN', [['CIDR', '10.20.10.0/24'], ['Default gateway', '10.20.10.1'], ['Tags', 'Production']]],
+        mgmt: ['Management LAN', [['CIDR', '10.20.20.0/24'], ['Default gateway', '10.20.20.1']]],
+        vm: ['app-vm', [['Type', 'VM · Runs Docker'], ['Parent host', 'hv-01'], ['Interface', 'eth0 · 10.20.10.30'], ['Tags', 'Production, Web']]],
+        hv: ['hv-01', [['Type', 'Hypervisor'], ['Interface', 'mgmt0 · 10.20.20.5'], ['VM guests', 'app-vm']]],
+        container: ['web-container', [['Type', 'Docker container'], ['Parent host', 'app-vm'], ['Tags', 'Production, Web']]]
+      };
+      let view = 'topology';
+      let selection = 'vm';
+      function render() {
+        for (const item of views) item.setAttribute('aria-pressed', String(item.dataset.view === view));
+        for (const drawing of drawings) drawing.hidden = drawing.dataset.drawing !== view;
+        for (const node of nodes) node.setAttribute('aria-pressed', String(node.dataset.node === selection));
+        const [name, fields] = records[selection];
+        title.textContent = name;
+        properties.replaceChildren(...fields.map(([key, value]) => {
+          const group = document.createElement('div');
+          const term = document.createElement('dt');
+          const description = document.createElement('dd');
+          term.textContent = key;
+          description.textContent = value;
+          group.append(term, description);
+          return group;
+        }));
+      }
+      for (const item of views) item.addEventListener('click', () => {
+        view = item.dataset.view;
+        if (view === 'hosting' && !['hv', 'vm', 'container'].includes(selection)) selection = 'hv';
+        render();
+      });
+      for (const node of nodes) node.addEventListener('click', () => { selection = node.dataset.node; render(); });
+    })();
+  </script>
+</div>

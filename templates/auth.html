@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="panel auth">
+  <h1>{{ 'First-run setup' if setup else 'Sign in' }}</h1>
+  <form class="fields" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf() }}">
+    {% if setup %}<p>Create the first administrator for this inventory.</p>{% endif %}
+    <label>Username<input name="username" autocomplete="username" required maxlength="50" autofocus></label>
+    <label>Password<input type="password" name="password" autocomplete="{{ 'new-password' if setup else 'current-password' }}" {% if setup %}minlength="12"{% endif %} maxlength="256" required></label>
+    {% if setup %}<small>Use at least 12 characters.</small>{% endif %}
+    <button>{{ 'Create administrator' if setup else 'Sign in' }}</button>
+  </form>
+</section>
+{% endblock %}

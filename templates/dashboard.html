@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard · Doctrinopolis{% endblock %}
+{% macro number(value) %}{{ '{:,}'.format(value) }}{% endmacro %}
+{% macro percent(value, total) %}
+  {%- set percent_used = 100 * value / total -%}
+  {% if 0 < percent_used < 0.1 %}&lt;0.1%{% elif 99.9 < percent_used < 100 %}&gt;99.9%{% else %}{{ '{:g}'.format(percent_used|round(1)) }}%{% endif %}
+{% endmacro %}
+{% macro bar(label, value, total, color='blue') %}
+<meter class="usage-bar {{ color }}" aria-label="{{ label }}" aria-valuetext="{{ number(value) }} of {{ number(total) }}" min="0" max="{{ total }}" value="{{ value }}"></meter>
+{% endmacro %}
+{% block content %}
+<section class="panel">
+  <h1>Inventory dashboard</h1>
+  <dl class="dashboard-totals">
+    <div><dt><a href="{{ url_for('ui.networks') }}">IPv4 networks</a></dt><dd>{{ number(utilization|length) }}</dd><dd class="muted detail">{{ number(usable) }} usable IPs</dd></div>
+    <div><dt>Assigned IPs</dt><dd>{{ number(assigned) }}</dd><dd class="muted detail">{{ number(usable - assigned) }} unassigned</dd></div>
+    <div><dt><a href="{{ url_for('ui.hosts') }}">Hosts</a></dt><dd>{{ number(hosts.total) }}</dd><dd class="muted detail">{{ number(hosts.hypervisors) }} {{ 'hypervisor' if hosts.hypervisors == 1 else 'hypervisors' }} · {{ number(hosts.guests) }} {{ 'VM guest' if hosts.guests == 1 else 'VM guests' }}</dd></div>
+    <div><dt>Port records</dt><dd>{{ number(ports.total) }}</dd><dd class="muted detail">{{ number(ports.open) }} marked open</dd></div>
+  </dl>
+</section>
+
+{% if utilization %}
+<div class="dashboard-charts">
+  <section class="panel"><h2>Overall IP allocation</h2>
+    <div class="chart-body">
+      <div class="chart-caption"><span>Assigned / usable</span><strong>{{ percent(assigned, usable) }}</strong></div>
+      {{ bar('Overall IP allocation', assigned, usable) }}
+      <div class="chart-key"><span><i class="chart-swatch blue" aria-hidden="true"></i>{{ number(assigned) }} assigned</span><span><i class="chart-swatch" aria-hidden="true"></i>{{ number(usable - assigned) }} unassigned</span></div>
+      <p class="chart-note muted">Unassigned IPs may be inside documented DHCP ranges.</p>
+    </div>
+  </section>
+  <section class="panel"><h2>Network coverage</h2>
+    <div class="chart-body">
+      <div class="chart-caption"><span>Default gateway documented</span><strong>{{ number(gateway_count) }} / {{ number(utilization|length) }}</strong></div>
+      {{ bar('Networks with a documented default gateway', gateway_count, utilization|length, 'green') }}
+      <div class="chart-caption"><span>DHCP range documented</span><strong>{{ number(dhcp_count) }} / {{ number(utilization|length) }}</strong></div>
+      {{ bar('Networks with a documented DHCP range', dhcp_count, utilization|length, 'purple') }}
+    </div>
+  </section>
+</div>
+
+<section class="panel">
+  <h2>Subnet utilization</h2>
+  <div class="table-wrap" role="region" aria-label="Subnet utilization" tabindex="0">
+    <table class="utilization-grid">
+      <thead><tr><th scope="col">Network</th><th scope="col">CIDR</th><th scope="col">Assigned</th><th scope="col">Usable</th><th scope="col">Unassigned</th><th scope="col" aria-sort="descending">Utilization</th></tr></thead>
+      <tbody>{% for subnet in utilization %}
+        <tr>
+          <td><a href="{{ url_for('ui.network', network_id=subnet.id) }}">{{ subnet.name }}</a></td>
+          <td><code>{{ subnet.cidr }}</code></td>
+          <td>{{ number(subnet.assigned) }}</td><td>{{ number(subnet.usable) }}</td><td>{{ number(subnet.unassigned) }}</td>
+          <td><div class="utilization-bar">{{ bar(subnet.name ~ ' utilization', subnet.assigned, subnet.usable, 'amber' if subnet.assigned * 5 >= subnet.usable * 4 else 'blue') }}<span>{{ percent(subnet.assigned, subnet.usable) }}</span></div></td>
+        </tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="chart-key utilization-legend"><span><i class="chart-swatch amber" aria-hidden="true"></i>80% or more assigned</span></div>
+</section>
+{% else %}
+<section class="panel"><h2>Subnet utilization</h2><p class="inset muted">{% if admin %}Add a network from the sidebar to see address utilization.{% else %}No networks have been added yet.{% endif %}</p></section>
+{% endif %}
+{% endblock %}

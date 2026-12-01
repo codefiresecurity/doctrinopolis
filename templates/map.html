@@ -1,0 +1,172 @@
+{% extends 'base.html' %}
+{% block title %}Network map · Doctrinopolis{% endblock %}
+
+{% macro host_node(item, gateway=false, relationship_only=false) %}
+<a id="map-host-{{ item.id }}" class="map-node {{ 'gateway-node' if gateway else ('container-node' if item.docker_host_id else ('vm-node' if item.vm_host_id else '')) }}"
+   href="{{ map_url(host=item.id, subnet=none) }}" {% if chosen_host and chosen_host.id == item.id %}aria-current="true"{% endif %}>
+  <span class="tool-icon {{ 'map-icon' if gateway else ('hypervisor' if item.hypervisor else ('docker-icon' if item.docker_host or item.docker_host_id else 'machine')) }}" aria-hidden="true"></span>
+  <span><span class="map-node-label">{{ item.hostname }}</span>
+    {% if gateway %}<small>Gateway</small>{% endif %}
+    {% if item.vm_host_id %}<small>VM</small>{% endif %}
+    {% if item.docker_host_id %}<small>Container</small>{% endif %}
+    {% if item.hypervisor %}<small>Hypervisor</small>{% endif %}
+    {% if item.docker_host %}<small>Runs Docker</small>{% endif %}
+    {% if relationship_only %}<small>VIP link only</small>{% endif %}
+  </span>
+</a>
+{% endmacro %}
+
+{% block content %}
+<section class="panel map-workbench">
+  <h1>Network map</h1>
+  <div class="map-tools">
+    <nav class="address-filter" aria-label="Diagram view">
+      <a class="button" {% if mode == 'topology' %}aria-current="true"{% endif %} href="{{ map_url(view=none) }}">Network topology</a>
+      <a class="button" {% if mode == 'hosting' %}aria-current="true"{% endif %} href="{{ map_url(view='hosting') }}">Hosting hierarchy</a>
+    </nav>
+    {% if tag_options %}
+    <form class="search" method="get" action="{{ url_for('ui.network_map', network_id=net.id if net else none) }}">
+      {% if mode == 'hosting' %}<input type="hidden" name="view" value="hosting">{% endif %}
+      <label for="map-tag">Tag</label>
+      <select id="map-tag" name="tag"><option value="">All tags</option>
+        {% for tag in tag_options %}<option value="{{ tag.name_key }}" {% if active_tag and active_tag.name_key == tag.name_key %}selected{% endif %}>{{ tag.name }}</option>{% endfor %}
+      </select><button>Apply</button>
+    </form>
+    {% endif %}
+    {% if focused %}<a class="button" href="{{ map_url(focus=none) }}">Clear host focus</a>{% endif %}
+  </div>
+
+  <div class="map-workspace">
+    <section class="map-diagram" aria-label="Diagram">
+      <div class="pane-title map-caption">
+        <span>{{ net.name if net else 'All networks' }}{% if active_tag %} · {{ active_tag.name }}{% endif %}</span>
+        {% if focused %}<span>Focused on {{ chosen_host.hostname }}</span>{% endif %}
+      </div>
+      {% if mode == 'topology' %}
+        {% if bands %}
+        <div class="map-viewport" role="region" aria-label="Network topology diagram" tabindex="0">
+          <div class="topology-canvas{% if graph_vip_links %} has-vip-links{% endif %}" data-edges='{{ edges|tojson }}' data-vip-links='{{ graph_vip_links|tojson }}'
+               {% if chosen_host %}data-selected-host="{{ chosen_host.id }}"{% elif chosen_vip %}data-selected-host="vip-{{ chosen_vip.ip }}"{% endif %}
+               {% if chosen_subnet %}data-selected-subnet="{{ chosen_subnet.id }}"{% endif %}>
+            <svg class="topology-lines" aria-hidden="true"></svg>
+            <div class="topology-head">
+              <h2>Subnets</h2>
+              <h2>{{ 'Hosts and virtual IPs' if graph_vips else 'Attached hosts' }}</h2>
+            </div>
+            {% for subnet, band_vips, band_hosts in bands %}
+            <div class="topology-band">
+              <a id="map-subnet-{{ subnet.id }}" class="map-node subnet-node" href="{{ map_url(host=none, subnet=subnet.id, focus=none) }}" {% if chosen_subnet and chosen_subnet.id == subnet.id %}aria-current="true"{% endif %}>
+                <span class="tool-icon folder" aria-hidden="true"></span><span><span class="map-node-label">{{ subnet.name }}</span><small><code>{{ subnet.cidr }}</code></small></span>
+              </a>
+              <div class="topology-stack">
+                {% for item in band_vips %}
+                <a id="map-host-vip-{{ item.ip }}" class="map-node virtual-node" href="{{ map_url(host=none, subnet=none, vip=item.ip, focus=none) }}" {% if chosen_vip and chosen_vip.ip == item.ip %}aria-current="true"{% endif %}>
+                  <span class="tool-icon map-icon" aria-hidden="true"></span><span><span class="map-node-label">{{ item.virtual_name }}</span><small><code>{{ ip_text(item.ip) }}</code> · Virtual IP{% if item.gateway %} · {{ 'Default gateway' if item.default_gateway else 'Gateway' }}{% endif %}</small></span>
+                </a>
+                {% endfor %}
+                {% for item in band_hosts %}{{ host_node(item, item.id in gateways, item.id in related_only) }}{% endfor %}
+                {% if not edges and loop.first %}<p class="map-empty">No IPs assigned in this scope.</p>{% endif %}
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% else %}<div class="map-viewport"><p class="map-empty">{% if not map_networks %}No networks have been added yet.{% elif focused %}This host has no assigned IPs in this scope.{% else %}No subnet attachments match this scope.{% endif %}</p></div>{% endif %}
+        <div class="map-legend">
+          <span><i class="map-sample" aria-hidden="true"></i> IP attachment</span>
+          {% if graph_vip_links|selectattr('2', 'equalto', 'failover')|list %}<span><i class="map-sample failover" aria-hidden="true"></i> Failover member</span>{% endif %}
+          {% if graph_vip_links|selectattr('2', 'equalto', 'consumer')|list %}<span><i class="map-sample consumer" aria-hidden="true"></i> Consumer</span>{% endif %}
+          <noscript>Select a node to read its connections.</noscript>
+        </div>
+      {% else %}
+        <div class="map-viewport map-hierarchy" role="region" aria-label="Hosting hierarchy diagram" tabindex="0">
+          {% if children.get(none) %}
+          <ul class="map-roots">
+            {% for item in children[none] recursive %}
+            <li>
+              {{ host_node(item) }}
+              {% if (active_tag or net) and item.id not in matching %}<span class="map-context">Hosting context</span>{% endif %}
+              {% if item.id in children %}
+                <details class="map-branch" {% if not chosen_host or item.id in selected_path %}open{% endif %}>
+                  <summary>Hosted workloads ({{ children[item.id]|length }})</summary>
+                  <ul class="map-branches">{{ loop(children[item.id]) }}</ul>
+                </details>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}<p class="map-empty">No hosts match this scope.</p>{% endif %}
+        </div>
+        <div class="map-legend"><span class="map-sample hosted" aria-hidden="true"></span> Runs on</div>
+      {% endif %}
+    </section>
+
+    <aside class="map-inspector" aria-label="Node properties">
+      <h2>Properties</h2>
+      {% if chosen_host %}
+      <div class="map-properties">
+        <h3>{{ chosen_host.hostname }}</h3>
+        {% if chosen_host.description %}<p>{{ chosen_host.description }}</p>{% endif %}
+        {% set parent = inventory.get(chosen_host.vm_host_id or chosen_host.docker_host_id) %}
+        <dl class="map-facts">
+          {% if chosen_host.hypervisor %}<div><dt>Hypervisor</dt><dd>Yes</dd></div>{% endif %}
+          {% if chosen_host.docker_host %}<div><dt>Runs Docker</dt><dd>Yes</dd></div>{% endif %}
+          {% if parent %}<div><dt>{{ 'Docker host' if chosen_host.docker_host_id else 'VM host' }}</dt><dd><a href="{{ map_url(view='hosting', host=parent.id, focus=none) }}">{{ parent.hostname }}</a></dd></div>{% endif %}
+          {% if tags.get(chosen_host.id) %}<div><dt>Tags</dt><dd>{% for tag in tags[chosen_host.id] %}<span class="tag-chip">{{ tag }}</span> {% endfor %}</dd></div>{% endif %}
+        </dl>
+        <h4>Assigned interfaces</h4>
+        <ul class="map-interfaces">
+          {% for item in interfaces.get(chosen_host.id, []) %}
+          <li><a href="{{ url_for('ui.address', network_id=item.network_id, ip=ip_text(item.ip)) }}"><code>{{ ip_text(item.ip) }}</code></a>
+            {% if item.interface %}<span>{{ item.interface }}</span>{% endif %}
+            <small><a href="{{ map_url(view=none, network_id=item.network_id, subnet=item.network_id, host=none, focus=none, tag=none) }}">{{ map_networks[item.network_id].name }}</a>{% if item.gateway %} · {{ 'Default gateway' if item.default_gateway else 'Gateway' }}{% endif %}</small>
+          </li>
+          {% else %}<li class="muted">No assigned IPs.</li>{% endfor %}
+        </ul>
+        {% if selected_links %}<h4>Virtual IP relationships</h4><ul class="map-interfaces">
+          {% for link in selected_links %}<li><a href="{{ map_url(view=none, network_id=link.network_id, host=none, subnet=none, vip=link.ip, tag=none, focus=none) }}">{{ virtual_ips[link.ip].virtual_name }}</a><small>{{ vip_roles[link.role] }} · {{ ip_text(link.ip) }}</small></li>{% endfor %}
+        </ul>{% endif %}
+        <div class="map-actions">
+          <a class="button" href="{{ url_for('ui.hosts', host_id=chosen_host.id) }}">Open host</a>
+          {% if not focused %}<a class="button" href="{{ map_url(network_id=none, tag=none, focus=1) }}">Focus on this host</a>{% endif %}
+        </div>
+      </div>
+      {% elif chosen_vip %}
+      <div class="map-properties">
+        <h3>{{ chosen_vip.virtual_name }}</h3>
+        {% if chosen_vip.description %}<p>{{ chosen_vip.description }}</p>{% endif %}
+        <dl class="map-facts">
+          <div><dt>Type</dt><dd>Virtual IP</dd></div>
+          <div><dt>Address</dt><dd><code>{{ ip_text(chosen_vip.ip) }}</code></dd></div>
+          <div><dt>Subnet</dt><dd><a href="{{ map_url(view=none, subnet=chosen_vip.network_id) }}">{{ map_networks[chosen_vip.network_id].name }}</a></dd></div>
+          {% if chosen_vip.gateway %}<div><dt>Gateway</dt><dd>{{ 'Default' if chosen_vip.default_gateway else 'Yes' }}</dd></div>{% endif %}
+        </dl>
+        {% if selected_links %}<h4>Linked hosts</h4><ul class="map-interfaces">
+          {% for link in selected_links %}<li><a href="{{ map_url(view=none, host=link.host_id, focus=none) }}">{{ inventory[link.host_id].hostname }}</a><small>{{ vip_roles[link.role] }}</small></li>{% endfor %}
+        </ul>{% endif %}
+        <div class="map-actions"><a class="button" href="{{ url_for('ui.address', network_id=chosen_vip.network_id, ip=ip_text(chosen_vip.ip), _anchor='linked-hosts') }}">Open virtual IP</a></div>
+      </div>
+      {% elif chosen_subnet %}
+      <div class="map-properties">
+        <h3>{{ chosen_subnet.name }}</h3>
+        {% if chosen_subnet.description %}<p>{{ chosen_subnet.description }}</p>{% endif %}
+        <dl class="map-facts">
+          <div><dt>CIDR</dt><dd><code>{{ chosen_subnet.cidr }}</code></dd></div>
+          <div><dt>VLAN ID</dt><dd>{{ chosen_subnet.vlan_id if chosen_subnet.vlan_id is not none else '—' }}</dd></div>
+          <div><dt>Attached hosts</dt><dd>{{ network_members[chosen_subnet.id]|length }}</dd></div>
+        </dl>
+        <ul class="map-interfaces">
+          {% for item in inventory.values() if item.id in network_members[chosen_subnet.id] %}<li><a href="{{ map_url(host=item.id, subnet=none) }}">{{ item.hostname }}</a></li>{% endfor %}
+          {% for item in virtual_ips.values() if item.network_id == chosen_subnet.id %}<li><a href="{{ map_url(view=none, subnet=none, vip=item.ip) }}">{{ item.virtual_name }}</a> · Virtual IP</li>{% endfor %}
+        </ul>
+        <div class="map-actions">
+          <a class="button" href="{{ url_for('ui.network', network_id=chosen_subnet.id) }}">Open subnet</a>
+          {% if not net or net.id != chosen_subnet.id %}<a class="button" href="{{ map_url(network_id=chosen_subnet.id) }}">Scope to subnet</a>{% endif %}
+        </div>
+      </div>
+      {% else %}<p class="inset muted">Select a node to inspect its inventory.</p>{% endif %}
+    </aside>
+  </div>
+</section>
+{% if edges or chosen_host or chosen_subnet or chosen_vip %}<script src="{{ url_for('static', filename='network-map.js') }}" defer></script>{% endif %}
+{% endblock %}
